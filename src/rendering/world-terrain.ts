@@ -1,3 +1,5 @@
+import { drawAnimal, drawAnimalShadow } from './world-fauna.ts';
+import { createBirdMotion, updateShelterBirdWings, updateWorldBird, type BirdMotion } from './world-bird-motion.ts';
 /**
  * world-terrain.ts
  * ----------------------------------------------------------------------------
@@ -20,6 +22,7 @@ import {
 } from '../config/world.ts';
 import type { IslandLighting } from '../core/GameClock.ts';
 import { CLEAR_WEATHER, type WeatherSnapshot } from '../core/RainCycle.ts';
+import { drawIslandRelief, traceIslandSurface } from './world-landforms.ts';
 
 export interface ViewRect {
   x0: number;
@@ -92,7 +95,13 @@ const PALETTES: Record<string, Palette> = {
   hub: PAL_HUB,
   east_hill: PAL_EAST,
   north_dock: PAL_NORTH,
-  west_crystal: PAL_WEST
+  west_crystal: PAL_WEST,
+  ether_frontier: {
+    blades: ['#466878', '#729490', '#a9b9b4'],
+    flowers: ['#a9d0ce', '#bcb3d2', '#e2ceb0'],
+    petals: ['#bbdeda', '#d2c4e2'],
+    stem: '#405e6e', leaf: '#708d8b', glow: '#c2dfd7', vine: '#626985'
+  }
 };
 
 const CAP_COLORS: readonly string[] = ['#e2574c', '#f08aa3', '#e89a4a', '#a98be0'];
@@ -128,6 +137,10 @@ const TERRAIN_PROFILES: Record<string, TerrainProfile> = {
   west_crystal: {
     grassPatches: 0, grassHeight: 0, grassKinds: [],
     flowerPatches: 0, flowerKinds: [], accents: 44, accentKind: 'crystal'
+  },
+  ether_frontier: {
+    grassPatches: 26, grassHeight: 13, grassKinds: ['bent', 'fine'],
+    flowerPatches: 9, flowerKinds: [1, 3], accents: 16, accentKind: 'slate'
   }
 };
 
@@ -168,12 +181,7 @@ export interface FaunaAgent {
   targetY: number;
   targetZ: number;
   heading: number;
-  orbitAngle: number;
-  orbitRadiusX: number;
-  orbitRadiusY: number;
-  orbitSpeed: number;
-  homeX: number;
-  homeY: number;
+  bird?: BirdMotion;
   rainBehavior: 'outside' | 'seeking' | 'sheltered';
   rainPatience: number;
   rainTimer: number;
@@ -266,19 +274,6 @@ export function evaluateSpeciesPresence(
     if (p > best) best = p;
   }
   return best;
-}
-
-function islandPath(ctx: CanvasRenderingContext2D, isl: IslandDef): void {
-  const x = isl.x - isl.w / 2;
-  const y = isl.y - isl.h / 2;
-  const r = 38;
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + isl.w, y, x + isl.w, y + isl.h, r);
-  ctx.arcTo(x + isl.w, y + isl.h, x, y + isl.h, r);
-  ctx.arcTo(x, y + isl.h, x, y, r);
-  ctx.arcTo(x, y, x + isl.w, y, r);
-  ctx.closePath();
 }
 
 function islandVisible(isl: IslandDef, view: ViewRect | undefined, extra: number): boolean {
@@ -535,7 +530,7 @@ function buildDecor(isl: IslandDef): Decor {
             ? 'fly'
             : 'rest';
 
-      decor.fauna.push({
+      const agent: FaunaAgent = {
         species,
         windows: entry.windows,
         fadeHours: entry.fadeMinutes / 60,
@@ -556,18 +551,14 @@ function buildDecor(isl: IslandDef): Decor {
         targetY: spot[1] + (rng() * 2 - 1) * 70,
         targetZ: initialBehavior === 'fly' ? species.cruiseAltitude : 0,
         heading: rng() * TAU,
-        orbitAngle: rng() * TAU,
-        orbitRadiusX: 110 + rng() * (isl.w * 0.24),
-        orbitRadiusY: 75 + rng() * (isl.h * 0.22),
-        orbitSpeed: (0.18 + rng() * 0.14) * (rng() < 0.5 ? 1 : -1),
-        homeX: spot[0],
-        homeY: spot[1],
         rainBehavior: 'outside',
         // Um animal por grupo tolera mais chuva e pode ser pego pelo primeiro trovão.
         rainPatience: i === 0 ? 33 + e * 4 : 0,
         rainTimer: 0,
         startledFor: 0
-      });
+      };
+      agent.bird = createBirdMotion(agent, hashStr(`${isl.id}/${species.id}/${i}`));
+      decor.fauna.push(agent);
     }
   }
 
@@ -594,21 +585,6 @@ export function getIslandFaunaSnapshot(isl: IslandDef): readonly FaunaAgent[] {
 function chooseWaypoint(isl: IslandDef, agent: FaunaAgent): void {
   const hw = isl.w / 2 - 68;
   const hh = isl.h / 2 - 68;
-
-  if (agent.species.locomotion === 'soar') {
-    agent.orbitAngle += (0.8 + Math.random() * 0.9) * Math.sign(agent.orbitSpeed || 1);
-    agent.targetX = clamp(
-      isl.x + Math.cos(agent.orbitAngle) * agent.orbitRadiusX,
-      isl.x - hw,
-      isl.x + hw
-    );
-    agent.targetY = clamp(
-      isl.y + Math.sin(agent.orbitAngle) * agent.orbitRadiusY,
-      isl.y - hh,
-      isl.y + hh
-    );
-    return;
-  }
 
   for (let attempt = 0; attempt < 10; attempt++) {
     const radius = agent.species.airborne ? 150 : 115;
@@ -759,6 +735,7 @@ export function updateIslandFauna(
 
   const hw = isl.w / 2 - 44;
   const hh = isl.h / 2 - 44;
+  const canLand = (x: number, y: number): boolean => !blocked(x, y, 16);
 
   for (let i = 0; i < d.fauna.length; i++) {
     const a = d.fauna[i];
@@ -783,10 +760,17 @@ export function updateIslandFauna(
     }
 
     a.phase += dt * (a.startledFor > 0 ? 6 : 1);
-    if (weatherManaged) continue;
+    if (weatherManaged) {
+      if (a.bird && a.rainBehavior === 'seeking') updateShelterBirdWings(a, a.bird, dt);
+      continue;
+    }
+    if (a.bird) {
+      if (dt > 0) updateWorldBird(isl, a, a.bird, dt, focus, canLand);
+      continue;
+    }
     a.stateTimer -= dt;
 
-    // Reação suave se o jogador se aproximar de animais terrestres ou pássaros pousados
+    // Reação de animais terrestres e insetos à aproximação do jogador.
     if (focus && a.z < 6 && a.behavior !== 'fly') {
       const dx = a.x - focus.x;
       const dy = a.y - focus.y;
@@ -795,7 +779,7 @@ export function updateIslandFauna(
         const away = Math.atan2(dy, dx);
         a.targetX = clamp(a.x + Math.cos(away) * 95, isl.x - hw, isl.x + hw);
         a.targetY = clamp(a.y + Math.sin(away) * 95, isl.y - hh, isl.y + hh);
-        if (sp.locomotion === 'songbird' || sp.locomotion === 'flutter') {
+        if (sp.locomotion === 'flutter') {
           a.behavior = 'fly';
           a.targetZ = sp.cruiseAltitude;
           a.stateTimer = 1.6;
@@ -819,16 +803,9 @@ export function updateIslandFauna(
         chooseWaypoint(isl, a);
         a.stateTimer = sp.moveDuration[0] + Math.random() * (sp.moveDuration[1] - sp.moveDuration[0]);
       } else {
-        // Aves planadoras permanecem voando a maior parte do tempo, pousando ocasionalmente
-        const shouldRest = sp.locomotion === 'soar' ? Math.random() < 0.25 : true;
-        if (shouldRest) {
-          a.behavior = 'rest';
-          a.targetZ = sp.locomotion === 'nocturnal_glow' ? sp.cruiseAltitude * 0.65 : 0;
-          a.stateTimer = sp.restDuration[0] + Math.random() * (sp.restDuration[1] - sp.restDuration[0]);
-        } else {
-          chooseWaypoint(isl, a);
-          a.stateTimer = sp.moveDuration[0] + Math.random() * (sp.moveDuration[1] - sp.moveDuration[0]);
-        }
+        a.behavior = 'rest';
+        a.targetZ = sp.locomotion === 'nocturnal_glow' ? sp.cruiseAltitude * 0.65 : 0;
+        a.stateTimer = sp.restDuration[0] + Math.random() * (sp.restDuration[1] - sp.restDuration[0]);
       }
     }
 
@@ -841,31 +818,19 @@ export function updateIslandFauna(
 
     // Atualização cinemática conforme estado
     if (a.behavior === 'fly') {
-      if (sp.locomotion === 'soar' && !isDeparting) {
-        a.orbitAngle += (sp.speed / Math.max(a.orbitRadiusX, a.orbitRadiusY, 1)) * dt;
-        const ox = isl.x + Math.cos(a.orbitAngle) * a.orbitRadiusX;
-        const oy = isl.y + Math.sin(a.orbitAngle) * a.orbitRadiusY;
-        const dx = ox - a.x;
-        const dy = oy - a.y;
-        a.heading = Math.atan2(dy, dx);
-        a.x += dx * Math.min(1, dt * 1.4);
-        a.y += dy * Math.min(1, dt * 1.4);
-        a.z += (a.targetZ + Math.sin(a.phase * 1.3) * 5 - a.z) * Math.min(1, dt * 2.2);
+      const dx = a.targetX - a.x;
+      const dy = a.targetY - a.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 14) {
+        chooseWaypoint(isl, a);
       } else {
-        const dx = a.targetX - a.x;
-        const dy = a.targetY - a.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 14) {
-          chooseWaypoint(isl, a);
-        } else {
-          a.heading = Math.atan2(dy, dx);
-          const flutter = sp.locomotion === 'flutter' ? Math.sin(a.phase * 3.4) * 14 : 0;
-          const perp = a.heading + Math.PI / 2;
-          a.x += (Math.cos(a.heading) * sp.speed + Math.cos(perp) * flutter) * dt;
-          a.y += (Math.sin(a.heading) * sp.speed + Math.sin(perp) * flutter) * dt;
-        }
-        a.z += (a.targetZ - a.z) * Math.min(1, dt * 3.0);
+        a.heading = Math.atan2(dy, dx);
+        const flutter = sp.locomotion === 'flutter' ? Math.sin(a.phase * 3.4) * 14 : 0;
+        const perp = a.heading + Math.PI / 2;
+        a.x += (Math.cos(a.heading) * sp.speed + Math.cos(perp) * flutter) * dt;
+        a.y += (Math.sin(a.heading) * sp.speed + Math.sin(perp) * flutter) * dt;
       }
+      a.z += (a.targetZ - a.z) * Math.min(1, dt * 3.0);
     } else if (a.behavior === 'walk') {
       const dx = a.targetX - a.x;
       const dy = a.targetY - a.y;
@@ -892,223 +857,6 @@ export function updateIslandFauna(
       a.z += (a.targetZ - a.z) * Math.min(1, dt * 3.2);
     }
   }
-}
-
-// ============================================================================
-// Desenho dos Animais por Espécie
-// ============================================================================
-function drawAnimal(ctx: CanvasRenderingContext2D, a: FaunaAgent, t: number): void {
-  const sp = a.species;
-  const dir = Math.cos(a.heading) >= 0 ? 1 : -1;
-  const groundY = a.y;
-  const drawY = a.y - a.z;
-
-  // Sombra de contato no chão (sempre visível para ancorar profundidade)
-  const shadowScale = clamp(1 - a.z / 95, 0.42, 1);
-  ctx.fillStyle = 'rgba(18, 34, 22, 0.20)';
-  ctx.beginPath();
-  ctx.ellipse(
-    a.x,
-    groundY + 3,
-    (sp.locomotion === 'soar' ? 7.5 : 4.5) * sp.scale * shadowScale,
-    (sp.locomotion === 'soar' ? 3.0 : 1.9) * sp.scale * shadowScale,
-    0,
-    0,
-    TAU
-  );
-  ctx.fill();
-
-  ctx.save();
-  ctx.translate(a.x, drawY);
-  ctx.scale(dir * sp.scale, sp.scale);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  if (sp.locomotion === 'flutter' || sp.locomotion === 'nocturnal_glow') {
-    const isMoving = a.behavior === 'fly';
-    const flapFreq = isMoving ? 13 : 3.2;
-    const flap = 0.25 + 0.75 * Math.abs(Math.sin(t * flapFreq + a.phase));
-    const w = (sp.locomotion === 'nocturnal_glow' ? 5.6 : 4.6) * flap;
-
-    if (sp.glowColor) {
-      ctx.fillStyle = sp.glowColor;
-      ctx.globalAlpha *= 0.24;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, TAU);
-      ctx.fill();
-      ctx.globalAlpha /= 0.24;
-    }
-
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.ellipse(-w * 0.65, -1.6, w, 3.5, -0.35, 0, TAU);
-    ctx.ellipse(w * 0.65, -1.6, w, 3.5, 0.35, 0, TAU);
-    ctx.ellipse(-w * 0.55, 2.0, w * 0.78, 2.4, 0.3, 0, TAU);
-    ctx.ellipse(w * 0.55, 2.0, w * 0.78, 2.4, -0.3, 0, TAU);
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.beginPath();
-    ctx.arc(-w * 0.72, -2, 0.9, 0, TAU);
-    ctx.arc(w * 0.72, -2, 0.9, 0, TAU);
-    ctx.fill();
-
-    ctx.strokeStyle = sp.accentColor;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(0, -3);
-    ctx.lineTo(0, 3);
-    ctx.stroke();
-  } else if (sp.locomotion === 'songbird') {
-    const hop = a.behavior === 'walk' ? Math.abs(Math.sin(t * 14 + a.phase)) * 3.5 : 0;
-    const wingBeat = a.behavior === 'fly' ? Math.sin(t * 22 + a.phase) * 5.5 : 0;
-    ctx.translate(0, -hop);
-
-    // Corpo + cabeça
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.ellipse(0, -2, 5.2, 3.8, -0.15, 0, TAU);
-    ctx.arc(4.2, -4.6, 2.9, 0, TAU);
-    ctx.fill();
-
-    // Peito claro
-    ctx.fillStyle = sp.accentColor;
-    ctx.beginPath();
-    ctx.ellipse(1.5, -1.3, 3.2, 2.3, 0.2, 0, TAU);
-    ctx.fill();
-
-    // Cauda e asa
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.moveTo(-4.5, -2.5);
-    ctx.lineTo(-9.2, -4.4);
-    ctx.lineTo(-8.4, -1.2);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.ellipse(-0.4, -2.8 - wingBeat * 0.35, 3.8, 2.0, -0.3 + wingBeat * 0.08, 0, TAU);
-    ctx.fill();
-
-    // Bico e olho
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.moveTo(6.8, -4.9);
-    ctx.lineTo(9.4, -4.2);
-    ctx.lineTo(6.8, -3.6);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.arc(5.1, -5.1, 0.85, 0, TAU);
-    ctx.fill();
-  } else if (sp.locomotion === 'soar') {
-    const isFlying = a.behavior === 'fly';
-    // Alterna trechos planando (asa aberta firme) com batidas suaves periódicas
-    const glideCycle = Math.sin(t * 1.1 + a.phase);
-    const wingY = isFlying
-      ? glideCycle > 0.35
-        ? Math.sin(t * 11 + a.phase) * 5.2
-        : Math.sin(t * 2.2 + a.phase) * 1.4
-      : 1.5;
-
-    if (sp.glowColor) {
-      ctx.fillStyle = sp.glowColor;
-      ctx.globalAlpha *= 0.2;
-      ctx.beginPath();
-      ctx.arc(0, -2, 13, 0, TAU);
-      ctx.fill();
-      ctx.globalAlpha /= 0.2;
-    }
-
-    // Asa de trás
-    ctx.strokeStyle = sp.accentColor;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-1, -3);
-    ctx.quadraticCurveTo(-5, -8 - wingY * 0.8, -11, -5 - wingY);
-    ctx.stroke();
-
-    // Corpo
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.ellipse(0, -2.5, 6.8, 3.2, -0.08, 0, TAU);
-    ctx.arc(5.6, -3.8, 2.6, 0, TAU);
-    ctx.fill();
-
-    // Asa da frente
-    ctx.strokeStyle = a.color;
-    ctx.lineWidth = 3.0;
-    ctx.beginPath();
-    ctx.moveTo(0.5, -2.5);
-    ctx.quadraticCurveTo(-3.5, -8.5 + wingY * 0.85, -10.5, -4.5 + wingY);
-    ctx.stroke();
-
-    // Bico e olho
-    ctx.fillStyle = sp.id === 'ether_owl' ? '#fde047' : '#f59e0b';
-    ctx.beginPath();
-    ctx.arc(6.3, -4.1, sp.id === 'ether_owl' ? 1.1 : 0.8, 0, TAU);
-    ctx.fill();
-  } else if (sp.locomotion === 'ground_hop') {
-    // Lebre da Colina
-    const hop = a.behavior === 'walk' ? Math.abs(Math.sin(t * 11 + a.phase)) * 4.5 : 0;
-    const earTwitch = Math.sin(t * 3.1 + a.phase) * 0.14;
-    ctx.translate(0, -hop);
-
-    // Orelhas
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.ellipse(2.6, -9.8, 1.3, 4.2, -0.22 + earTwitch, 0, TAU);
-    ctx.ellipse(4.2, -9.5, 1.3, 4.0, 0.08 - earTwitch, 0, TAU);
-    ctx.fill();
-
-    // Corpo + cabeça + rabinho
-    ctx.beginPath();
-    ctx.ellipse(-0.8, -3.4, 5.8, 4.1, -0.1, 0, TAU);
-    ctx.arc(4.2, -5.2, 3.1, 0, TAU);
-    ctx.fill();
-
-    ctx.fillStyle = '#fffbeb';
-    ctx.beginPath();
-    ctx.arc(-6.6, -3.6, 1.9, 0, TAU);
-    ctx.fill();
-
-    // Olho e focinho
-    ctx.fillStyle = '#292524';
-    ctx.beginPath();
-    ctx.arc(5.1, -5.6, 0.85, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = sp.accentColor;
-    ctx.beginPath();
-    ctx.arc(7.1, -4.8, 0.8, 0, TAU);
-    ctx.fill();
-  } else {
-    // Ouriço Ferrugem (ground_walk)
-    const step = a.behavior === 'walk' ? Math.sin(t * 14 + a.phase) * 0.9 : 0;
-    ctx.translate(0, step * 0.4);
-
-    // Espinhos dorsais
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.ellipse(-1.2, -3.4, 6.2, 4.3, 0, Math.PI, TAU);
-    ctx.closePath();
-    ctx.fill();
-
-    // Barriga e focinho claro
-    ctx.fillStyle = sp.accentColor;
-    ctx.beginPath();
-    ctx.ellipse(0.4, -2.0, 5.8, 2.5, 0, 0, TAU);
-    ctx.fill();
-
-    ctx.fillStyle = '#1c1917';
-    ctx.beginPath();
-    ctx.arc(6.2, -2.2, 0.9, 0, TAU);
-    ctx.arc(4.2, -3.1, 0.75, 0, TAU);
-    ctx.fill();
-  }
-
-  ctx.restore();
 }
 
 // ============================================================================
@@ -1433,8 +1181,9 @@ export function drawIslandGround(
   const resources = nodes.filter(node => node.islandId === isl.id);
 
   ctx.save();
-  islandPath(ctx, isl);
+  traceIslandSurface(ctx, isl);
   ctx.clip();
+  drawIslandRelief(ctx, isl);
 
   ctx.fillStyle = 'rgba(255,255,215,0.075)';
   for (let i = 0; i < d.patchesLight.length; i++) {
@@ -1560,41 +1309,35 @@ export function drawIslandGround(
   ctx.restore();
 }
 
-/**
- * Aplica a iluminação atmosférica do período sobre o terreno da ilha
- * sem escurecer recursos ou zonas de construção.
- */
-export function drawIslandDaylightOverlay(
+/** Ilumina os arredores das lanternas da praça e dos cristais à noite. */
+export function drawIslandLanternGlow(
   ctx: CanvasRenderingContext2D,
   isl: IslandDef,
-  lighting: IslandLighting,
+  intensity: number,
   view?: ViewRect
 ): void {
-  if (lighting.tintAlpha <= 0.005 || !islandVisible(isl, view, 40)) return;
+  if (intensity <= 0.05 || (isl.id !== 'hub' && isl.id !== 'west_crystal') || !islandVisible(isl, view, 40)) return;
 
   ctx.save();
-  islandPath(ctx, isl);
+  traceIslandSurface(ctx, isl);
   ctx.clip();
-  ctx.globalAlpha = lighting.tintAlpha;
-  ctx.fillStyle = lighting.tintColor;
-  ctx.fillRect(isl.x - isl.w / 2, isl.y - isl.h / 2, isl.w, isl.h);
-
-  // Luzes acolhedoras à noite/entardecer para manter praça e cristais bem legíveis
-  if (lighting.lanternGlow > 0.05) {
-    ctx.globalCompositeOperation = 'lighter';
-    if (isl.id === 'hub') {
-      ctx.globalAlpha = lighting.lanternGlow * 0.14;
-      ctx.fillStyle = '#ffcf7d';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 210, 150, 0, 0, TAU);
-      ctx.fill();
-    } else if (isl.id === 'west_crystal') {
-      ctx.globalAlpha = lighting.lanternGlow * 0.16;
-      ctx.fillStyle = '#7dd3fc';
-      ctx.beginPath();
-      ctx.ellipse(isl.x, isl.y, 260, 195, 0, 0, TAU);
-      ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  if (isl.id === 'hub') {
+    ctx.globalAlpha *= intensity * .4;
+    for (const x of [-95, 95]) {
+      if (!inView(view, x, 0, 64)) continue;
+      const glow = ctx.createRadialGradient(x, 0, 0, x, 0, 64);
+      glow.addColorStop(0, '#ffcf7d');
+      glow.addColorStop(1, 'rgba(255,207,125,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - 64, -64, 128, 128);
     }
+  } else {
+    ctx.globalAlpha *= intensity * .16;
+    ctx.fillStyle = '#7dd3fc';
+    ctx.beginPath();
+    ctx.ellipse(isl.x, isl.y, 260, 195, 0, 0, TAU);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -1614,10 +1357,10 @@ export function drawIslandGroundFauna(
   for (let i = 0; i < d.fauna.length; i++) {
     const a = d.fauna[i];
     if (a.alpha <= 0.01) continue;
-    if (a.species.airborne && a.z > 6) continue;
-    if (!inView(view, a.x, a.y, 32)) continue;
+    if (!inView(view, a.x, a.y, 44)) continue;
     ctx.globalAlpha = baseAlpha * a.alpha;
-    drawAnimal(ctx, a, t);
+    drawAnimalShadow(ctx, a);
+    if (a.z <= 6) drawAnimal(ctx, a, t);
   }
   ctx.globalAlpha = baseAlpha;
 }
@@ -1662,7 +1405,7 @@ export function drawIslandAmbient(
   for (let i = 0; i < d.fauna.length; i++) {
     const a = d.fauna[i];
     if (a.alpha <= 0.01) continue;
-    if (!a.species.airborne && a.z <= 6) continue;
+    if (a.z <= 6) continue;
     if (!inView(view, a.x, a.y - a.z, 42)) continue;
     ctx.globalAlpha = baseAlpha * a.alpha;
     drawAnimal(ctx, a, t);
@@ -1681,18 +1424,24 @@ export function drawIslandAmbient(
       const y = f.ay + Math.cos(t * 0.27 + f.ph * 1.4) * 34 + Math.sin(t * 1.1 + f.ph) * 6;
       if (!inView(view, x, y, 14)) continue;
 
-      ctx.globalAlpha = baseAlpha * a * 0.16;
+      ctx.globalAlpha = baseAlpha * a * .18;
       ctx.beginPath();
-      ctx.arc(x, y, 11, 0, TAU);
+      ctx.arc(x, y, 6, 0, TAU);
       ctx.fill();
-      ctx.globalAlpha = baseAlpha * a * 0.32;
+
+      ctx.globalAlpha = baseAlpha * a * .58;
+      ctx.fillStyle = '#f2e7b2';
+      const wing = 1 + Math.abs(Math.sin(t * 29 + f.ph)) * .7;
       ctx.beginPath();
-      ctx.arc(x, y, 5.5, 0, TAU);
+      ctx.ellipse(x - 1.2, y - 0.8, wing, .52, -.48, 0, TAU);
+      ctx.moveTo(x + 1.2 + wing, y - .8);
+      ctx.ellipse(x + 1.2, y - 0.8, wing, .52, .48, 0, TAU);
       ctx.fill();
-      ctx.globalAlpha = baseAlpha * a * 0.95;
-      ctx.fillStyle = '#fffde0';
+
+      ctx.globalAlpha = baseAlpha * a * .95;
+      ctx.fillStyle = '#fff3b3';
       ctx.beginPath();
-      ctx.arc(x, y, 1.8, 0, TAU);
+      ctx.ellipse(x, y + .35, .85, 1.35, .28, 0, TAU);
       ctx.fill();
       ctx.fillStyle = pal.glow;
     }

@@ -1,5 +1,5 @@
 .title-screen {
-  --title-cream: #fff0d1;
+  --title-cream: var(--vale-ink);
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -10,48 +10,69 @@
 
 .title-layout {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5rem;
+  align-items: flex-end;
   min-height: 100%;
-  padding: max(clamp(1rem, 5.4vh, 4.5rem), env(safe-area-inset-top)) 1rem
-           max(clamp(1.35rem, 6vh, 4.75rem), env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, #111e25cf, transparent 26%, transparent 72%, #111e25e8);
+  padding: max(16px, env(safe-area-inset-top)) max(22px, 6vw)
+           max(clamp(26px, 7vh, 76px), env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 0 100%, #362312b8 0, #36231245 29%, transparent 64%),
+              linear-gradient(0deg, #33231770, transparent 38%);
 }
+
+.title-actions { display: grid; justify-items: start; gap: 24px; min-width: 0; }
 
 .title-layout h1 {
   margin: 0;
-  text-align: center;
-  font-size: clamp(1.9rem, min(7.8vw, 12vh), 6.4rem);
-  font-weight: 600;
-  font-variation-settings: "opsz" 28;
-  line-height: 1.02;
-  letter-spacing: -.035em;
-  text-wrap: balance;
-  text-shadow: 0 2px 12px #111e25b3;
+  font-size: clamp(3.05rem, 9.4vw, 8.7rem);
+  font-weight: 900;
+  line-height: .81;
+  letter-spacing: -.034em;
+  text-shadow: 0 3px #725531, 0 5px #18271e, 0 12px 28px #0d1e16b0;
 }
 
-.title-actions { display: grid; justify-items: center; gap: 10px; }
-
 .title-start {
-  display: grid;
-  min-height: 3.35rem;
-  min-width: min(100%, 13rem);
-  place-items: center;
-  padding: .7rem 1.4rem;
-  border: 1px solid #ffe5ad;
-  border-radius: 6px;
-  background: #edc184;
-  box-shadow: 0 3px 0 #986537, 0 8px 24px #111e2580;
-  color: #302316;
-  font-family: inherit;
-  font-size: .95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 36px;
+  min-height: 49px;
+  max-width: 100%;
+  padding: .55rem .95rem .55rem 1.12rem;
+  border: 1px solid var(--vale-brass);
+  border-radius: 2px;
+  background: var(--vale-honey);
+  box-shadow: inset 0 -3px #77532e50, 0 3px #291f15;
+  color: var(--vale-gold-ink);
+  font-size: 1.04rem;
   font-weight: 700;
   cursor: pointer;
   transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
-.title-start:hover { background: #ffdb9f; }
-.title-start:active { transform: translateY(2px); box-shadow: 0 1px 0 #986537; }
+.title-start-arrow {
+  width: 20px;
+  height: 12px;
+  background: currentColor;
+  clip-path: polygon(0 43%, 69% 43%, 51% 14%, 60% 0, 100% 50%, 60% 100%, 51% 86%, 69% 57%, 0 57%);
+}
+
+.title-start:hover { background: #f5cc8e; }
+.title-start:active { transform: translateY(2px); box-shadow: 0 1px #291f15; }
 .title-start:focus-visible { outline: 2px solid var(--title-cream); outline-offset: 5px; }
+
+@media (max-width: 480px) {
+  .title-layout { background: linear-gradient(0deg, #302319d0, #33231740 31%, transparent 55%); }
+  .title-layout h1 { font-size: clamp(2rem, 12.2vw, 4.5rem); }
+  .title-actions { gap: 18px; width: 100%; }
+}
+
+.title-layout h1 {
+  padding: .12em .24em .17em;
+  border: clamp(8px, 1vw, 14px) solid transparent;
+  border-image: url('./assets/timber-frame.png') 13 fill repeat;
+  font-family: Georgia, serif;
+  font-size: clamp(2rem, 6.2vw, 5.8rem);
+  line-height: 1;
+  letter-spacing: -.035em;
+  text-shadow: 0 2px #4b2f18;
+  filter: drop-shadow(0 4px 0 #4b2f1877);
+}

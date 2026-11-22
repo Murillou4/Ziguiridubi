@@ -234,7 +234,7 @@ export class AccountFlow {
     }
     const badge = document.getElementById('cloudSaveStatus');
     if (badge) {
-      badge.hidden = !loggedIn || !this.status;
+      badge.hidden = !loggedIn || (!conflict && this.status !== 'error');
       badge.textContent = conflict ? 'Conflito no save · abra Salvar' : cloudText;
     }
   }

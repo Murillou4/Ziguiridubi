@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function startAtFixedCamera(page: Page): Promise<void> {
+  await page.waitForFunction(() => Boolean(window.gameApp));
+  await page.evaluate(() => window.gameApp.loop.stop());
   await page.locator('#btnStartGame').click();
   await page.evaluate(() => {
     const app = window.gameApp;
-    app.loop.stop();
     app.clock.setSimulatedHour(12);
     app.services.renderer.camera.recenter(0, 0);
     app.render();
@@ -26,7 +27,7 @@ async function sampleFrame(page: Page, points: [number, number][]): Promise<numb
 
 test('monta a fornalha em etapas e restaura a obra parcial ao carregar', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium', 'A câmera fixa mantém os pontos de amostragem na tela.');
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await startAtFixedCamera(page);
   const points: [number, number][] = [[-21, 225], [-16, 218], [2, 187]];
   const empty = await sampleFrame(page, points);
@@ -58,8 +59,8 @@ test('monta a fornalha em etapas e restaura a obra parcial ao carregar', async (
   expect(walls[1]).not.toEqual(empty[1]);
   expect(walls[2]).toEqual(empty[2]);
 
-  await page.reload();
-  await expect(page.locator('#btnStartLabel')).toHaveText('Continuar jornada');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#btnStartLabel')).toHaveText(/^Continuar (jornada|como visitante)$/);
   await startAtFixedCamera(page);
   expect((await sampleFrame(page, points))[1]).toEqual(walls[1]);
 
@@ -90,7 +91,7 @@ test('monta a fornalha em etapas e restaura a obra parcial ao carregar', async (
 
 test('estende as tábuas das três pontes a partir da margem acessível', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium', 'A câmera fixa mantém os pontos de amostragem na tela.');
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await startAtFixedCamera(page);
   const points: [number, number][] = [[495, 0], [-495, 0], [0, -315], [655, 0], [-665, 0], [0, -385]];
   const partialWalkable = await page.evaluate(() => {

@@ -8,7 +8,7 @@ export function createDefaultPlayer(): PlayerState {
     vy: 0,
     facing: 0,
     tilt: 0,
-    walkCycle: 0,
+    walkDistance: 0,
     swingTimer: 0,
     heldTool: 'axe',
     swingDuration: 0.23,

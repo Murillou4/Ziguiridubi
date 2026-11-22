@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GameSimulationController } from '../../src/app/GameSimulationController.ts';
 import { GameRuntimeContext } from '../../src/app/GameContext.ts';
 import { createDefaultPlayer } from '../../src/domain/PlayerState.ts';
 import { createDefaultState } from '../../src/domain/GameState.ts';
 import { GameClock } from '../../src/core/GameClock.ts';
 import { EventBus } from '../../src/core/EventBus.ts';
+import { createSeededRandom } from '../../src/core/Random.ts';
 import { BLUEPRINTS_DEF } from '../../src/config/buildings.ts';
 import { getDerivedStats } from '../../src/domain/Stats.ts';
 import { GatheringSystem } from '../../src/gameplay/GatheringSystem.ts';
@@ -34,6 +35,7 @@ describe('expanded island layout', () => {
   it('keeps resource spawns walkable and bridges connected only when built', () => {
     const world = new WorldSystem();
     const state = createDefaultState();
+    state.builds.frontierBridge.built = true;
     const bridges = [
       { id: 'eastBridge', start: 480, end: 670, horizontal: true },
       { id: 'westBridge', start: -680, end: -480, horizontal: true },
@@ -59,18 +61,8 @@ describe('expanded island layout', () => {
 });
 
 describe('resource placement', () => {
-  beforeEach(() => {
-    let seed = 1;
-    vi.spyOn(Math, 'random').mockImplementation(() => {
-      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-      return seed / 4294967296;
-    });
-  });
-
-  afterEach(() => vi.restoreAllMocks());
-
   it('rerolls all positions on reset and preserves each island’s resource mix', () => {
-    const world = new WorldSystem();
+    const world = new WorldSystem(createSeededRandom(1));
     const originalPositions = new Set(world.nodes.map(node => `${node.x},${node.y}`));
     world.initNodes();
 
@@ -100,17 +92,19 @@ describe('resource placement', () => {
       hub: { tree: 17, rock: 9 },
       east_hill: { iron: 11, rock: 5, tree: 2 },
       north_dock: { tree: 6, rock: 4 },
-      west_crystal: { ether: 11, rock: 1 }
+      west_crystal: { ether: 11, rock: 1 },
+      ether_frontier: { skyOre: 8, etherFiber: 8, rock: 2 }
     });
   });
 
   it('waits for each depleted resource to respawn at a new position on its island', () => {
-    const world = new WorldSystem();
+    const world = new WorldSystem(createSeededRandom(1));
     const state = createDefaultState();
     const gathering = new GatheringSystem(new EventBus());
     state.builds.eastBridge.built = true;
     state.builds.westBridge.built = true;
     state.builds.northBridge.built = true;
+    state.builds.frontierBridge.built = true;
 
     for (const node of world.nodes) {
       const { id, type, islandId, x, y, maxHp, respawnTime } = node;
@@ -129,6 +123,37 @@ describe('resource placement', () => {
       expect(Math.abs(node.y - island.y) + node.radius).toBeLessThan(island.h / 2 - 16);
       expect(world.isPointWalkable(state, node.x, node.y)).toBe(true);
     }
+  });
+
+  it('recreates the same nodes and respawns from a seed regardless of cloud updates', () => {
+    const first = new WorldSystem(createSeededRandom(1));
+    const second = new WorldSystem(createSeededRandom(2));
+    first.initNodes(0);
+    second.initNodes(0);
+    const initialNodes = structuredClone(first.nodes);
+    expect(second.nodes).toEqual(initialNodes);
+    expect(second.clouds).not.toEqual(first.clouds);
+
+    for (let index = 0; index < first.nodes.length; index += 4) {
+      for (const world of [first, second]) {
+        const node = world.nodes[index];
+        node.depleted = true;
+        node.hp = 0;
+        node.respawnTimer = node.respawnTime;
+      }
+      first.updateClouds(1000);
+      first.update(first.nodes[index].respawnTime);
+      second.update(second.nodes[index].respawnTime);
+      expect(first.nodes[index].depleted).toBe(false);
+    }
+    expect(second.nodes).toEqual(first.nodes);
+    expect(first.nodes).not.toEqual(initialNodes);
+
+    first.initNodes(0);
+    expect(first.nodes).toEqual(initialNodes);
+    first.initNodes(1);
+    expect(first.nodes.map(({ x, y }) => ({ x, y })))
+      .not.toEqual(initialNodes.map(({ x, y }) => ({ x, y })));
   });
 });
 
@@ -168,7 +193,9 @@ describe('WorldSystem cloud updates', () => {
   });
 
   it('generates randomized cloud silhouettes and rerolls shape when wrapping', () => {
-    const world = new WorldSystem();
+    const first = new WorldSystem(createSeededRandom(1), createSeededRandom(2));
+    const world = new WorldSystem(createSeededRandom(1), createSeededRandom(2));
+    expect(world.clouds).toEqual(first.clouds);
     expect(world.clouds.length).toBeGreaterThanOrEqual(14);
 
     const signatures = new Set(
@@ -187,7 +214,10 @@ describe('WorldSystem cloud updates', () => {
       .join('|');
 
     cloud.x = 5000;
+    first.clouds[0].x = 5000;
     world.updateClouds(0.1);
+    first.updateClouds(0.1);
+    expect(world.clouds).toEqual(first.clouds);
 
     expect(cloud.x).toBeLessThan(-2000);
     expect(cloud.layer).toBe(initialLayer);

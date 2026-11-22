@@ -1,14 +1,25 @@
-import { CostMap, GameState } from '../domain/types.ts';
+import { LEGENDARY_UPGRADE_IDS } from './legendaryUpgrades.ts';
+import { CostMap, GameState, ResearchId } from '../domain/types.ts';
 
 const AIRSHIP_DOCK_BOUNDS = { x: 45, y: 340, w: 140, h: 98 };
+const DRONE_STATION_BOUNDS = { x: -164, y: 326, w: 96, h: 78 };
 export const WAREHOUSE_POSITION = { x: 95, y: -25 };
+export const MERCHANT_POSITION = { x: -95, y: -25 };
+export const AIRSHIP_DOCK_POSITION = {
+  x: AIRSHIP_DOCK_BOUNDS.x + AIRSHIP_DOCK_BOUNDS.w / 2,
+  y: AIRSHIP_DOCK_BOUNDS.y + AIRSHIP_DOCK_BOUNDS.h / 2
+};
+export const DRONE_STATION_POSITION = {
+  x: DRONE_STATION_BOUNDS.x + DRONE_STATION_BOUNDS.w / 2,
+  y: DRONE_STATION_BOUNDS.y + DRONE_STATION_BOUNDS.h / 2
+};
 
-const STATIONS = [
-  { x: -95, y: -25, range: 95, label: 'Mercador', modal: 'modalMerchant' },
+const STATIONS: { x: number; y: number; range: number; label: string; modal: string; buildId?: string }[] = [
+  { ...MERCHANT_POSITION, range: 95, label: 'Mercador', modal: 'modalMerchant' },
   { ...WAREHOUSE_POSITION, range: 95, label: 'Armazém', modal: 'modalWorkshop' },
+  { ...DRONE_STATION_POSITION, range: 95, label: 'Estação de Drones', modal: 'modalWorkshop', buildId: 'droneStation' },
   {
-    x: AIRSHIP_DOCK_BOUNDS.x + AIRSHIP_DOCK_BOUNDS.w / 2,
-    y: AIRSHIP_DOCK_BOUNDS.y + AIRSHIP_DOCK_BOUNDS.h / 2,
+    ...AIRSHIP_DOCK_POSITION,
     range: 135,
     label: 'Cais do Dirigível',
     modal: 'modalAirship',
@@ -34,6 +45,10 @@ export interface BlueprintConfig {
   isBridge?: boolean;
   cost: CostMap;
   requiresBuild?: string;
+  requiresResearch?: ResearchId;
+  minReputation?: number;
+  minPhase?: number;
+  requiresUpgrade?: string;
   nextTrackedBuildId?: string | null;
   advanceToPhase?: number;
   completionToast: string;
@@ -119,10 +134,7 @@ export const BLUEPRINTS_DEF: BlueprintConfig[] = [
     id: 'droneStation',
     name: 'Estação de Drones',
     desc: 'Libera a construção de Drones Lenhadores e Mineradores autônomos.',
-    x: -164,
-    y: 326,
-    w: 96,
-    h: 78,
+    ...DRONE_STATION_BOUNDS,
     cost: { ironIngot: 10, gears: 6, coins: 220 },
     nextTrackedBuildId: 'westBridge',
     completionToast: ' Estação de Drones pronta! Contrate Drones na Bancada de Upgrades.'
@@ -140,8 +152,84 @@ export const BLUEPRINTS_DEF: BlueprintConfig[] = [
     nextTrackedBuildId: null,
     advanceToPhase: 5,
     completionToast: ' Ponte Oeste concluída! Bem-vindo à Ilha de Cristal.'
+  },
+  {
+    id: 'crystalLantern', name: 'Lanterna de Cristal',
+    desc: 'Afasta Faíscas de Tempestade e protege pessoas e equipamentos dentro do círculo de luz.',
+    x: -95, y: 151, w: 44, h: 44,
+    cost: { stone: 12, ironIngot: 3 }, requiresResearch: 'weatherproofing',
+    completionToast: 'Lanterna de Cristal acesa. A luz mantém as Faíscas afastadas.'
+  },
+  {
+    id: 'lightningRod', name: 'Para-raios',
+    desc: 'Desvia descargas elétricas de drones e máquinas próximos.',
+    x: 42, y: 137, w: 44, h: 44,
+    cost: { ironIngot: 6, planks: 4 }, requiresResearch: 'weatherproofing',
+    completionToast: 'Para-raios instalado. Equipamentos no círculo estão protegidos.'
+  },
+  {
+    id: 'steamTower', name: 'Torre de Vapor',
+    desc: 'Dispara contra ameaças próximas. Interaja na base para carregar quatro disparos.',
+    x: -154, y: 204, w: 48, h: 48,
+    cost: { stone: 12, gears: 5, steamCore: 1 }, requiresResearch: 'steamDefense',
+    completionToast: 'Torre de Vapor pronta. Interaja para abastecer.'
+  },
+  {
+    id: 'repairPost', name: 'Posto de Reparo',
+    desc: 'Reativa e repara equipamentos no raio de serviço durante sua presença na região.',
+    x: -22, y: 255, w: 48, h: 48,
+    cost: { planks: 8, ironIngot: 5, gears: 3 }, requiresResearch: 'fieldMaintenance',
+    completionToast: 'Posto de Reparo pronto. Equipamentos na área recebem manutenção periódica.'
+  },
+  {
+    id: 'tradingPost', name: 'Entreposto do Vale',
+    desc: 'Libera uma recompensa comercial adicional no retorno das expedições da Liga.',
+    x: -250, y: 47, w: 50, h: 58,
+    cost: { planks: 10, stone: 8, coins: 110 }, minReputation: 3,
+    completionToast: 'Entreposto do Vale pronto. A Liga poderá trazer plantas técnicas extras.'
+  },
+  {
+    id: 'frontierBridge', name: 'Ponte da Fronteira Etérea',
+    desc: 'Liga a Colina de Ferro à Fronteira Etérea. Requer a Expansão Celeste.',
+    x: 1510, y: -38, w: 120, h: 76, isBridge: true,
+    cost: { planks: 20, ironIngot: 10, steamCore: 2 }, minPhase: 7, requiresBuild: 'eastBridge',
+    requiresUpgrade: LEGENDARY_UPGRADE_IDS.celestialExpansion, advanceToPhase: 8, nextTrackedBuildId: 'skyFoundry',
+    completionToast: 'Fronteira aberta. Encontre Minério Celeste e Fibra de Éter.'
+  },
+  {
+    id: 'skyFoundry', name: 'Fundição de Aço',
+    desc: 'Combina Minério Celeste e lingotes para produzir Aço Celeste.',
+    x: 1783, y: 82, w: 78, h: 65,
+    cost: { skyOre: 7, ironIngot: 8, stone: 12 }, minPhase: 8, nextTrackedBuildId: 'etherRefinery',
+    completionToast: 'Fundição de Aço em operação.'
+  },
+  {
+    id: 'etherRefinery', name: 'Refinaria Etérea',
+    desc: 'Transforma Fibra de Éter e cristal em Fio de Éter.',
+    x: 2007, y: 130, w: 78, h: 65,
+    cost: { etherFiber: 7, skySteel: 3, gears: 4 }, minPhase: 8, nextTrackedBuildId: 'ascensionBeacon',
+    completionToast: 'Refinaria Etérea em operação.'
+  },
+  {
+    id: 'ascensionBeacon', name: 'Farol da Ascensão',
+    desc: 'Conclui a Fronteira e abre a escolha de iniciar um novo ciclo em Projetos.',
+    x: 2153, y: -42, w: 76, h: 68,
+    cost: { skySteel: 6, etherThread: 6, steamCore: 3 }, minPhase: 8, requiresBuild: 'etherRefinery',
+    advanceToPhase: 9, nextTrackedBuildId: null,
+    completionToast: 'Farol aceso. Abra Projetos para escolher as melhorias que levará à Ascensão.'
   }
 ];
+
+export function isBlueprintUnlocked(bp: BlueprintConfig, state: GameState): boolean {
+  return (!bp.requiresResearch || state.research[bp.requiresResearch] === true) &&
+    state.merchant.reputation >= (bp.minReputation ?? 0) && state.phase >= (bp.minPhase ?? 1) &&
+    (!bp.requiresUpgrade || (state.upgrades[bp.requiresUpgrade] ?? 0) > 0);
+}
+
+export function getBuildCenter(id: string): { x: number; y: number } {
+  const bp = BLUEPRINTS_DEF.find(item => item.id === id)!;
+  return { x: bp.x + bp.w / 2, y: bp.y + bp.h / 2 };
+}
 
 type BridgeEntranceSide = 'left' | 'right' | 'top' | 'bottom';
 

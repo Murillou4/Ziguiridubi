@@ -1,8 +1,10 @@
+import { paintAirship } from './airship-art.ts';
 import { GameState } from '../domain/types.ts';
-import { BlueprintConfig, BridgeLayout, resolveBridgeLayout } from '../config/buildings.ts';
+import { BlueprintConfig, BridgeLayout, isBlueprintUnlocked, resolveBridgeLayout } from '../config/buildings.ts';
 import { roundRect } from './WorldRenderer.ts';
 import { drawMerchantStall, drawWarehouse, PropState } from './world-props.ts';
 import { drawConstructionSite } from './world-construction.ts';
+import { PLAZA_BUILDING_BASE_OFFSET } from '../gameplay/world-collision.ts';
 
 const TAU = Math.PI * 2;
 const BUILD_TRANSITION_SECONDS = 0.7;
@@ -67,7 +69,7 @@ export class BuildingRenderer {
 
     const progress = this.getVisualProgress(bp.id, targetProgress, options.worldTime);
     const built = state.builds[bp.id]?.built;
-    if (!built && !showGuides) return;
+    if (!built && (!showGuides || !isBlueprintUnlocked(bp, state))) return;
 
     if (bp.isBridge) {
       this.drawBridge(ctx, bp, progress, options, showGuides, !!built);
@@ -107,30 +109,35 @@ export class BuildingRenderer {
   }
 
   renderMerchantStall(ctx: CanvasRenderingContext2D, x: number, y: number, state: PropState): void {
-    drawMerchantStall(ctx, x, y + 24, state);
+    drawMerchantStall(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state);
   }
 
   renderWorkbenchAndWarehouse(ctx: CanvasRenderingContext2D, x: number, y: number, state: PropState): void {
-    drawWarehouse(ctx, x, y + 24, state);
+    drawWarehouse(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state);
   }
 
   renderInteractionLabel(ctx: CanvasRenderingContext2D, x: number, y: number, label: string, screenWidth: number): void {
     ctx.save();
-    const text = '[E]  ' + label;
-    ctx.font = '600 12px Inter, system-ui, sans-serif';
+    ctx.font = '700 13px "Source Sans 3", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const width = Math.min(screenWidth - 12, ctx.measureText(text).width + 16);
+    const keyWidth = 22;
+    const width = Math.min(screenWidth - 12, ctx.measureText(label).width + keyWidth + 16);
     const centerX = clamp(x, width / 2 + 6, screenWidth - width / 2 - 6);
     const centerY = Math.max(17, y);
-    roundRect(ctx, centerX - width / 2, centerY - 11, width, 22, 5);
-    ctx.fillStyle = '#302820';
+    const left = centerX - width / 2;
+    roundRect(ctx, left, centerY - 12, width, 24, 2);
+    ctx.fillStyle = '#1c241f';
     ctx.fill();
-    ctx.strokeStyle = '#96724c';
+    ctx.strokeStyle = '#777758';
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = '#e8d3ae';
-    ctx.fillText(text, centerX, centerY, width - 16);
+    ctx.fillStyle = '#e4b875';
+    ctx.fillRect(left + 3, centerY - 8, keyWidth - 5, 16);
+    ctx.fillStyle = '#342413';
+    ctx.fillText('E', left + keyWidth / 2, centerY);
+    ctx.fillStyle = '#f5e9d0';
+    ctx.fillText(label, centerX + keyWidth / 2, centerY, Math.max(1, width - keyWidth - 12));
     ctx.restore();
   }
 
@@ -519,26 +526,7 @@ export class BuildingRenderer {
     ctx.translate(cx, cy + Math.sin(worldTime * 2.5) * 4);
     ctx.scale(scale, scale);
 
-    ctx.fillStyle = '#b91c1c';
-    ctx.beginPath();
-    ctx.ellipse(0, -18, 56, 26, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.ellipse(0, -18, 56, 10, 0, 0, TAU);
-    ctx.fill();
-
-    ctx.fillStyle = '#78350f';
-    roundRect(ctx, -26, 12, 52, 16, 6);
-    ctx.fill();
-
-    const propH = Math.sin(worldTime * 32) * 14;
-    ctx.strokeStyle = '#fef3c7';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(30, 18 - propH);
-    ctx.lineTo(30, 18 + propH);
-    ctx.stroke();
+    paintAirship(ctx, worldTime);
     ctx.restore();
   }
 }

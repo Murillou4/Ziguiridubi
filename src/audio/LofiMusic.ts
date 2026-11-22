@@ -9,6 +9,7 @@ export class LofiMusic {
   private ctx: AudioContext | null = null;
   private musicGain: GainNode | null = null;
   private settings: AudioSettings | null = null;
+  private night = false;
 
   // Acordes Lo-Fi suaves (Fmaj9 -> Em7 -> Dm9 -> Cmaj9)
   public readonly chords = [
@@ -57,7 +58,7 @@ export class LofiMusic {
     this.stepAccumulatorSec = 0;
   }
 
-  update(dt: number, settings?: AudioSettings, isCatchingUp: boolean = false): void {
+  update(dt: number, settings?: AudioSettings, isCatchingUp: boolean = false, daylight = 1): void {
     if (!this.isLoopRunning || !this.ctx || !this.musicGain) return;
     const currentSettings = settings ?? this.settings;
     if (!currentSettings || this.ctx.state !== 'running' || currentSettings.musicMuted) return;
@@ -67,6 +68,8 @@ export class LofiMusic {
       return;
     }
 
+    if (daylight < .24) this.night = true;
+    else if (daylight > .34) this.night = false;
     this.stepAccumulatorSec += dt;
     while (this.stepAccumulatorSec >= this.stepDurationSec) {
       this.stepAccumulatorSec -= this.stepDurationSec;
@@ -88,7 +91,7 @@ export class LofiMusic {
       const note = chord[Math.floor(Math.random() * chord.length)] * 2;
       this.playPluck(ctx, musicGain, note, 0.65);
     }
-    if (stepInBar === 0 || stepInBar === 5) this.playKick(ctx, musicGain);
+    if (stepInBar === 0 || (!this.night && stepInBar === 5)) this.playKick(ctx, musicGain);
     else if (stepInBar === 2 || stepInBar === 6) this.playRim(ctx, musicGain);
 
     this.stepIndex++;
@@ -98,8 +101,8 @@ export class LofiMusic {
     const now = ctx.currentTime;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(740, now);
-    filter.frequency.exponentialRampToValueAtTime(460, now + duration);
+    filter.frequency.setValueAtTime(this.night ? 620 : 740, now);
+    filter.frequency.exponentialRampToValueAtTime(this.night ? 365 : 460, now + duration);
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);

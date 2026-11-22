@@ -1,5 +1,7 @@
 import { drawPlayer } from './player-sprite.ts';
 import { DerivedStats, GameState, PlayerState } from '../domain/types.ts';
+import { PLAYER_FEET_OFFSET } from '../gameplay/world-collision.ts';
+import type { PlayerLanternLight } from './player-lantern.ts';
 
 export class PlayerRenderer {
   private packFill = 0;
@@ -11,8 +13,9 @@ export class PlayerRenderer {
     player: PlayerState,
     state: GameState,
     stats: DerivedStats,
-    worldTime: number
-  ): void {
+    worldTime: number,
+    useLantern = false
+  ): PlayerLanternLight | undefined {
     ctx.save();
     ctx.translate(player.x, player.y);
 
@@ -51,12 +54,20 @@ export class PlayerRenderer {
     const facing = Math.abs(horizontal) > Math.abs(vertical)
       ? horizontal > 0 ? 'right' : 'left'
       : vertical > 0 ? 'down' : 'up';
-    drawPlayer(ctx, 0, 14, {
+    const speed = Math.hypot(player.vx, player.vy);
+    const dashing = player.dashTimer > 0;
+    const lanternLight = drawPlayer(ctx, 0, PLAYER_FEET_OFFSET, {
       facing,
       time: worldTime,
-      moving: Math.hypot(player.vx, player.vy) > 1 || player.dashTimer > 0,
+      moving: speed > 1 || dashing,
+      stride: {
+        distance: player.walkDistance,
+        speed,
+        dashing
+      },
       swing: player.swingTimer > 0 ? Math.max(0.001, 1 - player.swingTimer / player.swingDuration) : 0,
       tool: player.heldTool,
+      lantern: useLantern,
       appearance: player.appearance,
       packFill: this.packFill,
       packOpen: this.packOpen,
@@ -65,5 +76,6 @@ export class PlayerRenderer {
     });
 
     ctx.restore();
+    return lanternLight;
   }
 }

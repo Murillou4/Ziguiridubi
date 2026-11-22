@@ -19,6 +19,10 @@ import { ContractSystem } from '../gameplay/ContractSystem.ts';
 import { UpgradeSystem } from '../gameplay/UpgradeSystem.ts';
 import { ProgressionSystem } from '../gameplay/ProgressionSystem.ts';
 import { AirshipSystem } from '../gameplay/AirshipSystem.ts';
+import { EndgameSystem } from '../gameplay/EndgameSystem.ts';
+import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
+import type { CombatSystem } from '../gameplay/CombatSystem.ts';
+import { DroneFleetSystem } from '../gameplay/DroneFleetSystem.ts';
 
 /** Dependências externas e sistemas compostos na inicialização da aplicação. */
 export interface GameAppServices {
@@ -35,11 +39,13 @@ export interface GameAppServices {
   buildingSystem: BuildingSystem;
   machineSystem: MachineSystem;
   droneSystem: DroneSystem;
+  droneFleetSystem: DroneFleetSystem;
   economySystem: EconomySystem;
   contractSystem: ContractSystem;
   upgradeSystem: UpgradeSystem;
   progressionSystem: ProgressionSystem;
   airshipSystem: AirshipSystem;
+  endgameSystem: EndgameSystem;
 }
 
 /**
@@ -48,6 +54,8 @@ export interface GameAppServices {
  */
 export interface GameRuntimeContext extends GameAppServices {
   clock: GameClock;
+  combatSystem: CombatSystem;
+  stormSystem: StormDefenseSystem;
   getState(): GameState;
   setState(state: GameState): void;
   getPlayer(): PlayerState;

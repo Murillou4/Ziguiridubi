@@ -2,6 +2,9 @@ import { DerivedStats, DropItem, GameState, PlayerState, ResourceId } from '../d
 import { drawDropItem, drawResourceIcon, isDropVisible, nextDropSeed } from './world-drops.ts';
 import type { ViewRect } from './world-terrain.ts';
 import { BLUEPRINTS_DEF, WAREHOUSE_POSITION } from '../config/buildings.ts';
+import { getEndgameGuidePoint } from '../domain/Endgame.ts';
+import { WAREHOUSE_DOOR_OFFSET_Y } from './world-props.ts';
+import { PLAZA_BUILDING_BASE_OFFSET } from '../gameplay/world-collision.ts';
 
 export interface Particle {
   x: number;
@@ -22,7 +25,7 @@ export interface FloatingText {
   life: number;
 }
 
-const WAREHOUSE_MOUTH_Y = WAREHOUSE_POSITION.y - 4;
+const WAREHOUSE_DOOR_Y = WAREHOUSE_POSITION.y + PLAZA_BUILDING_BASE_OFFSET + WAREHOUSE_DOOR_OFFSET_Y;
 
 interface WarehouseTransfer {
   resource: ResourceId;
@@ -37,17 +40,17 @@ export class EffectsRenderer {
   public particles: Particle[] = [];
   public floatingTexts: FloatingText[] = [];
   private readonly warehouseTransfers: WarehouseTransfer[] = [];
-  private warehouseLid = 0;
+  private warehouseDoor = 0;
   private warehouseReceiptTime = 0;
 
   get warehouseOpening(): number {
-    return this.warehouseLid;
+    return this.warehouseDoor;
   }
 
   addWarehouseTransfer(resource: ResourceId, player: PlayerState): void {
     const x = player.x - Math.cos(player.facing) * 8;
     const y = player.y - 12;
-    const distance = Math.hypot(WAREHOUSE_POSITION.x - x, WAREHOUSE_MOUTH_Y - y);
+    const distance = Math.hypot(WAREHOUSE_POSITION.x - x, WAREHOUSE_DOOR_Y - y);
     this.warehouseTransfers.push({
       resource,
       x,
@@ -60,7 +63,7 @@ export class EffectsRenderer {
 
   clearWarehouseTransfers(): void {
     this.warehouseTransfers.length = 0;
-    this.warehouseLid = 0;
+    this.warehouseDoor = 0;
     this.warehouseReceiptTime = 0;
   }
 
@@ -114,12 +117,12 @@ export class EffectsRenderer {
       if (transfer.age < transfer.duration) continue;
       this.warehouseTransfers.splice(i, 1);
       this.warehouseReceiptTime = .18;
-      this.addBurst(WAREHOUSE_POSITION.x, WAREHOUSE_MOUTH_Y, '#f6cf87', 3);
+      this.addBurst(WAREHOUSE_POSITION.x, WAREHOUSE_DOOR_Y, '#f6cf87', 3);
       onWarehouseArrival(transfer.resource);
     }
 
-    const lidTarget = this.warehouseTransfers.length || this.warehouseReceiptTime > 0 ? 1 : 0;
-    this.warehouseLid += (lidTarget - this.warehouseLid) * (1 - Math.exp(-dt * 15));
+    const doorTarget = this.warehouseTransfers.length || this.warehouseReceiptTime > 0 ? 1 : 0;
+    this.warehouseDoor += (doorTarget - this.warehouseDoor) * (1 - Math.exp(-dt * 15));
   }
 
   renderWarehouseTransfers(ctx: CanvasRenderingContext2D): void {
@@ -129,7 +132,7 @@ export class EffectsRenderer {
         const eased = t * t * (3 - 2 * t);
         return {
           x: transfer.x + (WAREHOUSE_POSITION.x - transfer.x) * eased,
-          y: transfer.y + (WAREHOUSE_MOUTH_Y - transfer.y) * eased - 4 * t * (1 - t) * transfer.arcHeight
+          y: transfer.y + (WAREHOUSE_DOOR_Y - transfer.y) * eased - 4 * t * (1 - t) * transfer.arcHeight
         };
       };
       const position = travel(progress);
@@ -227,7 +230,7 @@ export class EffectsRenderer {
     this.floatingTexts.forEach(ft => {
       ctx.save();
       ctx.globalAlpha = Math.min(1, ft.life * 1.4);
-      ctx.font = '700 13px Inter';
+      ctx.font = '700 13px "Source Sans 3", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(0,0,0,0.7)';
       ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
@@ -242,17 +245,14 @@ export class EffectsRenderer {
     player: PlayerState,
     state: GameState
   ): void {
-    const tid = state.trackedBuildId;
-    if (!tid) return;
-    const bp = BLUEPRINTS_DEF.find(b => b.id === tid);
-    if (!bp || state.builds[tid]?.built) return;
-
-    const tx = bp.x + bp.w / 2;
-    const ty = bp.y + bp.h / 2;
-    const dx = tx - player.x;
-    const dy = ty - player.y;
+    const bp = BLUEPRINTS_DEF.find(b => b.id === state.trackedBuildId && !state.builds[b.id]?.built);
+    const target = getEndgameGuidePoint(state, player) ??
+      (bp ? { x: bp.x + bp.w / 2, y: bp.y + bp.h / 2, range: 85 } : undefined);
+    if (!target) return;
+    const dx = target.x - player.x;
+    const dy = target.y - player.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 85) return; // Já está bem em cima do projeto
+    if (dist < target.range) return;
 
     const ang = Math.atan2(dy, dx);
     ctx.save();

@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameApp } from '../../src/app/GameApp.ts';
 import { GameAppServices } from '../../src/app/GameContext.ts';
 import { EventBus } from '../../src/core/EventBus.ts';
+import { createSeededRandom } from '../../src/core/Random.ts';
 import { createDefaultState } from '../../src/domain/GameState.ts';
 import { SavePayload } from '../../src/domain/types.ts';
 import { createDefaultAudioSettings } from '../../src/audio/AudioSettings.ts';
 import { DroneSystem } from '../../src/gameplay/DroneSystem.ts';
 import { InventorySystem } from '../../src/gameplay/InventorySystem.ts';
 import { UpgradeSystem } from '../../src/gameplay/UpgradeSystem.ts';
+import { WorldSystem } from '../../src/gameplay/WorldSystem.ts';
+import { SaveService } from '../../src/persistence/SaveService.ts';
 
 function createTestApp() {
   const eventBus = new EventBus();
@@ -23,13 +26,14 @@ function createTestApp() {
   };
   const gatheringSystem = { drops: [] };
 
+  const worldSystem = new WorldSystem(createSeededRandom(41));
   const services = {
     eventBus,
     droneSystem,
     audio,
     saveService,
     ui,
-    worldSystem: { isPointWalkable: () => true },
+    worldSystem,
     gatheringSystem
   } as unknown as GameAppServices;
 
@@ -40,6 +44,7 @@ function createTestApp() {
     audio,
     saveService,
     ui,
+    worldSystem,
     gatheringSystem
   };
 }
@@ -84,7 +89,8 @@ describe('GameApp drone lifecycle', () => {
   });
 
   it('recreates runtime drones from imported save levels without retaining old cargo', () => {
-    const { app, droneSystem } = createTestApp();
+    const { app, droneSystem, worldSystem } = createTestApp();
+    const originalNodes = worldSystem.nodes;
     const previousState = createDefaultState();
     previousState.upgrades.lumberDrone = 2;
     previousState.upgrades.minerDrone = 1;
@@ -111,5 +117,31 @@ describe('GameApp drone lifecycle', () => {
     expect(droneSystem.drones[0].cargo).toEqual([]);
     expect(app.player.x).toBe(12);
     expect(app.player.y).toBe(34);
+    expect(worldSystem.nodes).toBe(originalNodes);
+    expect(app.state).not.toHaveProperty('worldSeed');
+  });
+
+  it('reconstrói os nós ao importar a seed do save e volta ao sorteio ao abrir um save antigo', () => {
+    const { app, worldSystem, saveService, audio } = createTestApp();
+    const source = new WorldSystem(createSeededRandom(7));
+    const state = createDefaultState();
+    state.worldSeed = 0;
+    state.storage.wood = 20;
+    source.initNodes(state.worldSeed);
+    const saves = new SaveService();
+    const code = saves.generateExportCode(state, app.player, audio.settings);
+
+    app.applySavePayload(saves.importFromCode(code));
+
+    expect(worldSystem.nodes).toEqual(source.nodes);
+    expect(app.state.storage.wood).toBe(20);
+    expect(saveService.save).toHaveBeenCalledWith(expect.objectContaining({ worldSeed: 0 }), app.player, audio.settings, false);
+
+    const legacy = saves.importFromJsonString(JSON.stringify({ storage: { wood: 5 } }));
+    app.applySavePayload(legacy);
+
+    expect(app.state).not.toHaveProperty('worldSeed');
+    expect(app.state.storage.wood).toBe(5);
+    expect(worldSystem.nodes).not.toEqual(source.nodes);
   });
 });

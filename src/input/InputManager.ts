@@ -36,18 +36,13 @@ export class InputManager {
       if (!isPlaying()) return;
 
       const code = e.code;
-      this.keys[code] = true;
-
-      // Não intercepta teclas se o usuário estiver digitando em campo de texto
-      if (
-        document.activeElement &&
-        (document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'INPUT')
-      ) {
-        if (code === 'Escape') {
-          this.eventBus.emit('ui:closeModals');
-        }
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) {
+        if (code === 'Escape') this.eventBus.emit('ui:closeModals');
         return;
       }
+      if (code === 'Space' && target?.closest('button, summary')) return;
+      if (!isModalOpen()) this.keys[code] = true;
 
       if (!isModalOpen() && GAMEPLAY_KEYS.has(code)) this.mode = 'keyboard';
 
@@ -59,13 +54,6 @@ export class InputManager {
       if (code === 'Home') {
         e.preventDefault();
         this.eventBus.emit('input:cameraRecenter');
-        return;
-      }
-
-      if (code === 'Tab') {
-        if (isModalOpen()) return;
-        e.preventDefault();
-        this.eventBus.emit('input:openWorkshop');
         return;
       }
 
@@ -100,7 +88,6 @@ export class InputManager {
       }
 
       if (code === 'Space') {
-        if (isModalOpen() && e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
         this.eventBus.emit('input:swing');
       } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
@@ -196,28 +183,17 @@ export class InputManager {
     // 3. Controles Touch Mobile
     this.virtualJoystick.init('touchJoystickZone', 'touchJoystickKnob');
 
-    const btnHit = document.getElementById('touchBtnHit');
-    if (btnHit) {
-      btnHit.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        this.eventBus.emit('input:swing');
+    for (const [id, command] of [
+      ['touchBtnHit', 'input:swing'],
+      ['touchBtnDash', 'input:dash'],
+      ['touchBtnInteract', 'input:interact']
+    ]) {
+      const button = document.getElementById(id);
+      button?.addEventListener('touchstart', event => {
+        event.preventDefault();
+        this.eventBus.emit(command);
       }, { passive: false });
-    }
-
-    const btnDash = document.getElementById('touchBtnDash');
-    if (btnDash) {
-      btnDash.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        this.eventBus.emit('input:dash');
-      }, { passive: false });
-    }
-
-    const btnInteract = document.getElementById('touchBtnInteract');
-    if (btnInteract) {
-      btnInteract.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        this.eventBus.emit('input:interact');
-      }, { passive: false });
+      button?.addEventListener('click', () => this.eventBus.emit(command));
     }
   }
 

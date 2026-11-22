@@ -1,8 +1,13 @@
 import { DerivedStats, GameState, PlayerState, ResourceId } from '../domain/types.ts';
 import { RESOURCES } from '../config/resources.ts';
 import { PHASES_INFO } from '../config/phases.ts';
-import { AIRSHIP_ROUTES } from '../config/airshipRoutes.ts';
-import { BLUEPRINTS_DEF } from '../config/buildings.ts';
+import { AIRSHIP_HAZARDS, AIRSHIP_ROUTES } from '../config/airshipRoutes.ts';
+import { AIRSHIP_RELIC_BONUSES } from '../config/upgrades.ts';
+import { LEGENDARY_UPGRADES } from '../config/legendaryUpgrades.ts';
+import { endgameStage, getTrackedEndgameSite } from '../domain/Endgame.ts';
+import { THREATS } from '../config/defense.ts';
+import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
+import { BLUEPRINTS_DEF, isBlueprintUnlocked } from '../config/buildings.ts';
 import { DRONE_KINDS, DRONE_MODELS } from '../config/drones.ts';
 import { InventorySystem } from '../gameplay/InventorySystem.ts';
 import { getResourceIconUrl } from './resource-icon.ts';
@@ -35,7 +40,7 @@ function tutorialControl(action: TutorialAction, mode: InputMode): { text: strin
   }
   if (mode === 'touch') {
     if (swing) return { icon: 'mallet', text: 'Chegue perto e toque no martelo' };
-    if (build) return { key: 'E', text: 'Toque no botão E' };
+    if (build) return { key: 'Usar', text: action === 'inspect' ? 'Inspecione a obra' : 'Entregue os materiais' };
     return { icon: 'joystick', text: action === 'pickup' ? 'Use o joystick para chegar perto' : 'Arraste o joystick' };
   }
   if (swing) return { key: 'Espaço', text: 'Chegue perto e vire para o alvo' };
@@ -54,17 +59,37 @@ function paintTutorialIcon(canvas: HTMLCanvasElement, icon: TutorialIcon): void 
   ctx.restore();
 }
 
+import { maxHealth } from '../domain/Combat.ts';
+
 export class HUDView {
   private resourceState?: GameState;
   private tutorialAction?: TutorialAction;
   private tutorialKey = '';
   private tutorialAnimation?: Animation;
+  private objectiveState?: GameState;
+  private objectiveTutorial = false;
+  private objectiveTimer?: number;
 
   constructor(private inventorySystem: InventorySystem) {}
 
   update(state: GameState, player: PlayerState, stats: DerivedStats): void {
     this.updateResourceBar(state, player);
     this.updateBackpackAndDash(player, stats);
+    const health = document.getElementById('hudHealth');
+    const maximum = maxHealth(state);
+    const life = `${state.combat.health}/${maximum}`;
+    if (health && health.textContent !== life) {
+      const previous = Number(health.parentElement?.getAttribute('aria-valuenow'));
+      health.textContent = life;
+      health.parentElement?.setAttribute('aria-valuenow', String(state.combat.health));
+      health.parentElement?.setAttribute('aria-valuemax', String(maximum));
+      const fill = document.getElementById('hudHealthFill');
+      if (fill) fill.style.width = `${Math.min(100, state.combat.health / maximum * 100)}%`;
+      if (state.combat.health < previous && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        fill?.getAnimations().find(animation => animation.id === 'health-hit')?.cancel();
+        fill?.animate([{ filter: 'brightness(1.55)' }, { filter: 'brightness(1)' }], { duration: 360, id: 'health-hit' });
+      }
+    }
     this.updateAirshipFlightBanner(state);
     this.updateObjectiveCard(state);
 
@@ -76,6 +101,30 @@ export class HUDView {
     droneSwitch.setAttribute('aria-checked', String(enabled));
     const status = document.getElementById('droneFarmsStatus');
     if (status) status.textContent = enabled ? 'Ligadas' : 'Pausadas';
+  }
+
+  updateStorm(state: GameState, event: StormDefenseSystem['event']): void {
+    const panel = document.getElementById('stormNotice');
+    if (!panel) return;
+    panel.hidden = !event;
+    if (!event) return;
+
+    const stage = panel.querySelector<HTMLElement>('[data-storm-title]')!;
+    const details = panel.querySelector<HTMLElement>('[data-storm-details]')!;
+    const clock = panel.querySelector<HTMLElement>('[data-storm-clock]')!;
+    const site = BLUEPRINTS_DEF.find(bp => bp.id === event.objective)?.name ?? 'Clareira';
+    const warning = event.kind === 'storm' ? 'Aviso de tempestade' : 'Aviso de invasão';
+    const text = event.mode === 'warning' ? `${warning} · ameaça ${event.level}/3`
+      : event.mode === 'active' ? `Defenda ${site} · ameaça ${event.level}/3` : event.kind === 'storm' ? 'Tempestade passou' : 'Invasão encerrada';
+    const hint = event.mode === 'warning' ? `${site} · ${Math.ceil(event.duration)} s de defesa · até ${THREATS[event.level].reward} moedas`
+      : event.mode === 'active' ? (event.kind === 'storm' ? 'Lanterna afasta Faíscas. Para-raios desvia descargas.' : 'Use a Torre de Vapor ou Sentinelas para interceptar os saqueadores.')
+      : `${event.reward ? `+${event.reward} moedas pela defesa. ` : ''}Equipamentos reativam em segundos.`;
+    const time = `${Math.ceil(event.remaining)} s`;
+    if (stage.textContent !== text) stage.textContent = text;
+    if (details.textContent !== hint) details.textContent = hint;
+    if (clock.textContent !== time) clock.textContent = time;
+    panel.dataset.stage = event.mode;
+    panel.dataset.protected = String(Boolean(state.builds.lightningRod?.built));
   }
 
   updateTutorial(cue: TutorialCue | null, mode: InputMode): void {
@@ -174,7 +223,7 @@ export class HUDView {
         chip = document.createElement('div');
         chip.className = 'hud-resource';
         chip.dataset.resource = k;
-        chip.title = def.name;
+        chip.title = `${def.name} · Ctrl+clique para saber como conseguir`;
         const iconUrl = getResourceIconUrl(k);
         chip.innerHTML = `
           <span class="hud-resource-main">
@@ -197,11 +246,10 @@ export class HUDView {
       value.textContent = String(val);
       chip.setAttribute('aria-label', `${def.name}: ${val}`);
       if (animateGains && gain > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        const main = chip.querySelector<HTMLElement>('.hud-resource-main')!;
-        for (const motion of main.getAnimations()) motion.cancel();
-        main.animate([
+        for (const motion of value.getAnimations()) motion.cancel();
+        value.animate([
           { transform: 'scale(1)', color: '#fff2cb' },
-          { transform: 'scale(1.28)', color: '#ffd78a', offset: .32 },
+          { transform: 'scale(1.12)', color: '#ffd78a', offset: .32 },
           { transform: 'scale(1)' }
         ], { duration: 330, easing: 'ease-out' });
 
@@ -239,7 +287,12 @@ export class HUDView {
     const bpMax = stats.maxBackpack;
 
     const bpTextEl = document.getElementById('backpackText');
-    if (bpTextEl) bpTextEl.textContent = `${bpCount}/${bpMax}`;
+    const capacity = `${bpCount}/${bpMax}`;
+    if (bpTextEl && bpTextEl.textContent !== capacity) {
+      bpTextEl.textContent = capacity;
+      bpTextEl.parentElement?.setAttribute('aria-valuemax', String(bpMax));
+      bpTextEl.parentElement?.setAttribute('aria-valuenow', String(Math.min(bpCount, bpMax)));
+    }
 
     const bpFillEl = document.getElementById('backpackFill');
     if (bpFillEl) {
@@ -250,12 +303,13 @@ export class HUDView {
 
     const dashEl = document.getElementById('hudDashStatus');
     if (dashEl) {
-      if (player.dashCooldown > 0) {
-        dashEl.textContent = `${player.dashCooldown.toFixed(1)}s`;
-      } else {
-        dashEl.textContent = 'Pronto';
-      }
-      dashEl.toggleAttribute('data-recharging', player.dashCooldown > 0);
+      const recharging = player.dashCooldown > 0;
+      const status = recharging ? `${Math.ceil(player.dashCooldown * 10) / 10}s` : 'Pronto';
+      if (dashEl.textContent !== status) dashEl.textContent = status;
+      dashEl.parentElement?.toggleAttribute('data-recharging', recharging);
+      const fill = document.getElementById('hudDashFill');
+      const progress = Math.max(0, 1 - player.dashCooldown / stats.dashCooldown);
+      if (fill) fill.style.transform = `scaleX(${progress})`;
     }
   }
 
@@ -275,9 +329,10 @@ export class HUDView {
 
       const titleEl = document.getElementById('airshipFlightTitle');
       if (titleEl) {
+        const event = air.risky && air.elapsed >= air.duration / 2 ? AIRSHIP_HAZARDS[air.risky.hazard] : '';
         titleEl.textContent = air.completed
-          ? ` ${route?.name || 'Dirigível'} — Retornou!`
-          : ` ${route?.name || 'Expedição'} (${rem}s)`;
+          ? (air.risky?.failed ? 'Dirigível · carga recuperada' : `${route?.name || 'Dirigível'} · Retornou!`)
+          : `${event || route?.name || 'Expedição'} (${rem}s)`;
       }
 
       const fillEl = document.getElementById('airshipFlightFill');
@@ -296,28 +351,58 @@ export class HUDView {
   }
 
   updateObjectiveCard(state: GameState): void {
-    const phaseInfo = PHASES_INFO.find(p => p.phase === state.phase) || PHASES_INFO[0];
-    const badgeEl = document.getElementById('phaseBadge');
-    if (badgeEl) badgeEl.textContent = phaseInfo.title;
+    const card = document.getElementById('hudObjective');
+    const badge = document.getElementById('phaseBadge');
+    const title = document.getElementById('objectiveTitle');
+    const desc = document.getElementById('objectiveDesc');
+    if (!card || !badge || !title || !desc) return;
 
+    const phaseInfo = PHASES_INFO.find(p => p.phase === state.phase) || PHASES_INFO[0];
+    const [nextTitle, nextDesc] = this.objectiveText(state, phaseInfo);
+    const changed = this.objectiveState !== state || badge.textContent !== phaseInfo.title ||
+      title.textContent !== nextTitle || desc.textContent !== nextDesc;
+    if (changed) {
+      this.objectiveState = state;
+      badge.textContent = phaseInfo.title;
+      title.textContent = nextTitle;
+      desc.textContent = nextDesc;
+    }
+
+    const tutorial = state.tutorialStep !== 'done';
+    if (changed || tutorial !== this.objectiveTutorial) {
+      this.objectiveTutorial = tutorial;
+      window.clearTimeout(this.objectiveTimer);
+      card.hidden = false;
+      if (!tutorial) this.objectiveTimer = window.setTimeout(() => { card.hidden = true; }, 5000);
+    }
+  }
+
+  private objectiveText(state: GameState, phaseInfo: (typeof PHASES_INFO)[number]): [string, string] {
+    const endgame = getTrackedEndgameSite(state);
+    if (endgame) return [endgame.name, endgameStage(state, endgame.id).instruction];
+    if (state.phase >= 9) return ['Ascensão', 'Abra Projetos para iniciar outro ciclo.'];
     const trackedId = state.trackedBuildId;
     const trackedBp = trackedId
-      ? BLUEPRINTS_DEF.find(b => b.id === trackedId && !state.builds[b.id]?.built)
+      ? BLUEPRINTS_DEF.find(b => b.id === trackedId && !state.builds[b.id]?.built && isBlueprintUnlocked(b, state))
       : null;
-    const nextUnbuilt = trackedBp || BLUEPRINTS_DEF.find(b => !state.builds[b.id]?.built);
+    const nextUnbuilt = trackedBp || BLUEPRINTS_DEF.find(b => !state.builds[b.id]?.built && isBlueprintUnlocked(b, state));
+    const hasCelestialCore = (state.upgrades.relicCelestialCore ?? 0) > 0;
+    const hasAirshipUpgrades = Object.keys(AIRSHIP_RELIC_BONUSES).every(id => (state.upgrades[id] ?? 0) > 0);
+    const hasLegendaryUpgrades = LEGENDARY_UPGRADES.every(upgrade => (state.upgrades[upgrade.id] ?? 0) >= upgrade.maxLevel);
+    const hasRelicObjective = state.phase >= 6 && (!hasCelestialCore || !hasAirshipUpgrades || !hasLegendaryUpgrades);
 
-    const titleEl = document.getElementById('objectiveTitle');
-    const descEl = document.getElementById('objectiveDesc');
-
-    if (nextUnbuilt) {
-      if (titleEl) titleEl.textContent = nextUnbuilt.name;
-      if (descEl) descEl.textContent = 'Siga a seta dourada e pressione E.';
-    } else if ((state.upgrades.relicCelestialCore ?? 0) === 0) {
-      if (titleEl) titleEl.textContent = 'Expedição: Cidadela Celeste';
-      if (descEl) descEl.textContent = 'Lance o Dirigível para obter Relíquias e forjar o Coração Celeste.';
-    } else {
-      if (titleEl) titleEl.textContent = 'Maestria do Arquipélago';
-      if (descEl) descEl.textContent = 'Todas as ilhas e relíquias conquistadas! Continue expandindo sua oficina.';
+    if (state.phase >= 7 && !trackedBp) return [phaseInfo.title.split('• ')[1] ?? phaseInfo.title, phaseInfo.desc];
+    if (nextUnbuilt && (trackedBp || !hasRelicObjective)) return [nextUnbuilt.name, 'Siga a seta dourada até a obra.'];
+    if (!hasCelestialCore) {
+      return ['Coração Celeste', state.storage.relic > 0
+        ? 'Forje o Coração em Melhorias → Especiais.'
+        : 'Envie o dirigível à Cidadela Celeste para obter uma Relíquia Ancestral.'];
     }
+    if (state.phase === 6 && !state.builds.lightningRod?.built) {
+      return ['Relíquias Ancestrais', 'Pesquise Proteção Climática e construa o Para-raios para defender o Vale.'];
+    }
+    if (!hasAirshipUpgrades) return ['Relíquias Ancestrais', 'Use relíquias em Melhorias ou abra os Objetivos do Vale em Projetos.'];
+    if (!hasLegendaryUpgrades) return ['Árvore Lendária', 'Use relíquias em Lendárias ou abra os Objetivos do Vale em Projetos.'];
+    return ['Maestria do Arquipélago', 'Acompanhe os Objetivos do Vale no menu Projetos.'];
   }
 }

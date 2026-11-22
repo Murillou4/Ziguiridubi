@@ -1,6 +1,8 @@
 import { GameState, IslandDef, NodeType, ResourceNode } from '../domain/types.ts';
+import { createSeededRandom, type RandomSource } from '../core/Random.ts';
 import { BLUEPRINTS_DEF } from '../config/buildings.ts';
 import { HUB_PLAZA, ISLAND_RESOURCE_COUNTS, ISLANDS_DEF, NODE_CONFIGS } from '../config/world.ts';
+import { hasWorldObstacle } from './world-collision.ts';
 
 const ISLAND_WALKABLE_INSET = 16;
 const BRIDGES = BLUEPRINTS_DEF.filter(bp => bp.isBridge);
@@ -34,11 +36,12 @@ function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-const RESERVED_AREAS = BLUEPRINTS_DEF.map(bp => {
+const RESERVED_AREAS = BLUEPRINTS_DEF.map((bp, index) => {
   // Extend along each bridge's axis into both islands, including before it is built.
   const padX = bp.isBridge && bp.w >= bp.h ? 66 : 20;
   const padY = bp.isBridge && bp.h > bp.w ? 66 : 20;
   return {
+    layout: index < 8 ? 1 : bp.requiresResearch ? 2 : bp.id === 'tradingPost' ? 3 : 4,
     left: bp.x - padX,
     right: bp.x + bp.w + padX,
     top: bp.y - padY,
@@ -46,12 +49,12 @@ const RESERVED_AREAS = BLUEPRINTS_DEF.map(bp => {
   };
 });
 
-function overlapsReservedArea(point: Point, type: NodeType): boolean {
+function overlapsReservedArea(point: Point, type: NodeType, layout: GameState['worldLayout']): boolean {
   // Canopies are taller than the tree's collection radius.
   const side = type === 'tree' ? 54 : 34;
   const above = type === 'tree' ? 87 : 34;
   const below = type === 'tree' ? 35 : 38;
-  return RESERVED_AREAS.some(area =>
+  return RESERVED_AREAS.some(area => area.layout <= layout &&
     point.x + side > area.left && point.x - side < area.right &&
     point.y + below > area.top && point.y - above < area.bottom
   );
@@ -204,7 +207,7 @@ export function createRandomCloudGeometry(rng: () => number = Math.random): Clou
   return { puffs, halfWidth, halfHeight };
 }
 
-function randomizeCloudAttributes(cloud: Cloud, rng: () => number = Math.random): Cloud {
+function randomizeCloudAttributes(cloud: Cloud, rng: RandomSource): Cloud {
   const layer = cloud.layer ?? (rng() < 0.45 ? 0 : 1);
   const geom = createRandomCloudGeometry(rng);
   cloud.scale = layer === 0 ? 0.62 + rng() * 0.42 : 0.85 + rng() * 0.65;
@@ -224,14 +227,26 @@ export class WorldSystem {
   public nodes: ResourceNode[] = [];
   public clouds: Cloud[] = [];
 
-  constructor() {
+  private resourceRandom: RandomSource;
+  private layout: GameState['worldLayout'] = 4;
+
+  constructor(
+    private readonly random: RandomSource = () => Math.random(),
+    private readonly cloudRandom: RandomSource = random
+  ) {
+    this.resourceRandom = random;
     this.initNodes();
     this.initClouds();
   }
 
-  initNodes(): void {
+  initNodes(seed?: number, layout: GameState['worldLayout'] = 4): void {
+    this.layout = layout;
+    // A seed reinicia o sorteio dos recursos e não depende do avanço das nuvens.
+    this.resourceRandom = seed === undefined ? this.random : createSeededRandom(seed);
     this.nodes = [];
     for (const island of this.islands) {
+      const baseRandom = this.resourceRandom;
+      if (island.id === 'ether_frontier' && seed !== undefined) this.resourceRandom = createSeededRandom((seed ^ 0x6c8e9cf5) >>> 0);
       const counts = ISLAND_RESOURCE_COUNTS[island.id] ?? {};
       const types = (Object.keys(NODE_CONFIGS) as NodeType[]).flatMap(type =>
         Array<NodeType>(counts[type] ?? 0).fill(type)
@@ -240,7 +255,7 @@ export class WorldSystem {
       for (let attempt = 0; attempt < MAX_LAYOUT_ATTEMPTS; attempt++) {
         const pending = [...types];
         while (pending.length > 0) {
-          const [type] = pending.splice(Math.floor(Math.random() * pending.length), 1);
+          const [type] = pending.splice(Math.floor(this.resourceRandom() * pending.length), 1);
           const point = this.pickNodePosition(island, type);
           if (!point) break;
           this.spawnNode(type, point.x, point.y, island.id);
@@ -257,6 +272,7 @@ export class WorldSystem {
       if (this.nodes.length - firstNode !== types.length) {
         throw new Error(`Sem espaço para os recursos da ilha ${island.id}.`);
       }
+      this.resourceRandom = baseRandom;
     }
   }
 
@@ -269,17 +285,17 @@ export class WorldSystem {
       !occupied.some(other => other !== node && distance(node, other) < GROUP_DISTANCE)
     ));
     const preferPair = occupied.length === 1 || (pairable.size > 1 &&
-      (pairable.size === occupied.length || Math.random() < 0.33));
+      (pairable.size === occupied.length || this.resourceRandom() < 0.33));
     let fallback: Point | undefined;
 
     for (let attempt = 0; attempt < MAX_POSITION_ATTEMPTS; attempt++) {
       if (fallback && attempt >= PREFERRED_POSITION_ATTEMPTS) return fallback;
       const point = {
-        x: bounds.left + Math.random() * (bounds.right - bounds.left),
-        y: bounds.top + Math.random() * (bounds.bottom - bounds.top)
+        x: bounds.left + this.resourceRandom() * (bounds.right - bounds.left),
+        y: bounds.top + this.resourceRandom() * (bounds.bottom - bounds.top)
       };
       if (previous && distance(point, previous) < MIN_RESPAWN_DISTANCE) continue;
-      if (overlapsReservedArea(point, type)) continue;
+      if (overlapsReservedArea(point, type, island.id === 'ether_frontier' ? 4 : this.layout)) continue;
       if (island.id === 'hub') {
         const dx = (point.x - HUB_PLAZA.x) / (HUB_PLAZA.radiusX + radius);
         const dy = (point.y - HUB_PLAZA.y) / (HUB_PLAZA.radiusY + radius);
@@ -302,7 +318,7 @@ export class WorldSystem {
   spawnNode(type: NodeType, x: number, y: number, islandId: string): ResourceNode {
     const c = NODE_CONFIGS[type];
     const node: ResourceNode = {
-      id: `${type}_${Math.random().toString(36).slice(2, 8)}`,
+      id: `${type}_${this.resourceRandom().toString(36).slice(2, 8)}`,
       type,
       islandId,
       x,
@@ -330,8 +346,8 @@ export class WorldSystem {
     const spanX = CLOUD_WRAP_X * 2;
     const spanY = CLOUD_MAX_Y - CLOUD_MIN_Y;
     for (let i = 0; i < CLOUD_COUNT; i++) {
-      const bandX = -CLOUD_WRAP_X + ((i + Math.random()) / CLOUD_COUNT) * spanX;
-      const bandY = CLOUD_MIN_Y + Math.random() * spanY;
+      const bandX = -CLOUD_WRAP_X + ((i + this.cloudRandom()) / CLOUD_COUNT) * spanX;
+      const bandY = CLOUD_MIN_Y + this.cloudRandom() * spanY;
       this.clouds.push(
         randomizeCloudAttributes({
           x: bandX,
@@ -339,7 +355,7 @@ export class WorldSystem {
           scale: 1,
           speed: 10,
           alpha: 0.24
-        })
+        }, this.cloudRandom)
       );
     }
     this.clouds.sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
@@ -352,10 +368,10 @@ export class WorldSystem {
       cloud.x += cloud.speed * dt;
       const exitExtent = (cloud.halfWidth ?? 120) * cloud.scale;
       if (cloud.x - exitExtent > CLOUD_WRAP_X) {
-        randomizeCloudAttributes(cloud);
+        randomizeCloudAttributes(cloud, this.cloudRandom);
         const entryExtent = (cloud.halfWidth ?? 120) * cloud.scale;
         cloud.x = -CLOUD_WRAP_X - entryExtent;
-        cloud.y = CLOUD_MIN_Y + Math.random() * spanY;
+        cloud.y = CLOUD_MIN_Y + this.cloudRandom() * spanY;
       }
     }
   }
@@ -377,6 +393,10 @@ export class WorldSystem {
       return x >= bp.x - padX && x <= bp.x + bp.w + padX &&
              y >= bp.y - padY && y <= bp.y + bp.h + padY;
     });
+  }
+
+  isPlayerPositionWalkable(state: GameState, x: number, y: number): boolean {
+    return this.isPointWalkable(state, x, y) && !hasWorldObstacle(state, this.nodes, x, y);
   }
 
   update(dt: number, onRespawn?: (node: ResourceNode) => void): void {

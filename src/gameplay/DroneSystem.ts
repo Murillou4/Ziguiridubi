@@ -1,8 +1,13 @@
-import { DerivedStats, DroneEntity, DroneKind, GameState, IslandDef, ResourceNode } from '../domain/types.ts';
+import { DerivedStats, DroneEntity, DroneKind, DropItem, GameState, IslandDef, ResourceNode } from '../domain/types.ts';
 import { EventBus } from '../core/EventBus.ts';
 import { RESOURCES } from '../config/resources.ts';
 import { DRONE_KINDS, DRONE_MODELS } from '../config/drones.ts';
 import { WAREHOUSE_POSITION } from '../config/buildings.ts';
+import { DRONE_RETURN_SPEED_BONUS } from '../config/research.ts';
+import { MAGNET_RADIUS } from '../config/droneFleet.ts';
+import { NODE_CONFIGS } from '../config/world.ts';
+import { droneEquipmentKey, equipmentEfficiency } from '../domain/Defense.ts';
+import { getDroneCount, getDroneOperationalStats } from '../domain/DroneFleet.ts';
 
 export class DroneSystem {
   public drones: DroneEntity[] = [];
@@ -11,7 +16,7 @@ export class DroneSystem {
 
   syncDrones(state: GameState): void {
     const desiredCounts = new Map(DRONE_KINDS.map(kind =>
-      [kind, this.normalizeDroneCount(state.upgrades[DRONE_MODELS[kind].upgrade])] as const
+      [kind, getDroneCount(state, kind)] as const
     ));
     const currentCounts = new Map<DroneKind, number>();
 
@@ -30,14 +35,11 @@ export class DroneSystem {
     }
   }
 
-  private normalizeDroneCount(level: number): number {
-    return Number.isFinite(level) ? Math.max(0, Math.floor(level)) : 0;
-  }
-
   private createDrone(kind: DroneKind, index: number): DroneEntity {
     const model = DRONE_MODELS[kind];
     return {
       kind,
+      slot: index,
       x: model.spawnX + index * 25,
       y: model.spawnY,
       state: 'seek',
@@ -53,37 +55,49 @@ export class DroneSystem {
     stats: DerivedStats,
     nodes: ResourceNode[],
     islands: IslandDef[],
-    dt: number
+    dt: number,
+    drops?: DropItem[]
   ): void {
     const { x: homeX, y: homeY } = WAREHOUSE_POSITION;
+    const returnSpeedMult = state.research.droneNavigation ? 1 + DRONE_RETURN_SPEED_BONUS / 100 : 1;
+    const byKind: Partial<Record<DroneKind, ReturnType<typeof getDroneOperationalStats>>> = {};
 
     this.drones.forEach(drone => {
+      if (drone.disabledFor && drone.disabledFor > dt) {
+        drone.disabledFor -= dt;
+        return;
+      }
+      delete drone.disabledFor;
       drone.bobPhase += dt * 4.5;
-      const spd = 165 * stats.droneSpeedMult;
+      const operation = byKind[drone.kind] ??= getDroneOperationalStats(state, stats, drone.kind);
+      const efficiency = equipmentEfficiency(state, droneEquipmentKey(drone));
+      const spd = 165 * operation.speed * efficiency;
 
-      if (state.droneFarmsPaused && drone.state !== 'return') {
-        drone.targetNode = null;
-        drone.state = drone.cargo.length > 0 ? 'return' : 'seek';
-        if (drone.state === 'seek') return;
+      if (drone.state !== 'return') {
+        if (state.droneFarmsPaused && drone.cargo.length === 0) {
+          drone.targetNode = null;
+          drone.state = 'seek';
+          return;
+        }
+        if (!state.droneFarmsPaused && operation.magnet && drops) {
+          this.collectNearbyDrops(drone, drops, operation.deliveryTarget);
+        }
+        // Uma troca pode reduzir a capacidade durante o voo. A carga existente segue para entrega.
+        if (state.droneFarmsPaused || drone.cargo.length >= operation.deliveryTarget) {
+          drone.targetNode = null;
+          drone.state = 'return';
+        }
       }
 
       if (drone.state === 'seek') {
-        let nearest: ResourceNode | null = null;
-        let bestDistance = Infinity;
-        for (const node of nodes) {
-          if (!this.canHarvest(state, drone.kind, node, islands)) continue;
-          const distance = (node.x - drone.x) ** 2 + (node.y - 16 - drone.y) ** 2;
-          if (distance >= bestDistance) continue;
-          nearest = node;
-          bestDistance = distance;
-        }
-        drone.targetNode = nearest;
-        if (nearest) drone.state = 'move';
+        drone.targetNode = this.pickTarget(state, drone, nodes, islands, operation.mode === 'distributed');
+        if (drone.targetNode) drone.state = 'move';
+        else if (drone.cargo.length > 0) drone.state = 'return';
       } else if (drone.state === 'move') {
         const n = drone.targetNode;
         if (!n || !this.canHarvest(state, drone.kind, n, islands)) {
           drone.targetNode = null;
-          drone.state = 'seek';
+          drone.state = drone.cargo.length > 0 && !operation.combineLoads ? 'return' : 'seek';
           return;
         }
 
@@ -93,20 +107,21 @@ export class DroneSystem {
 
         if (dist < 14) {
           drone.state = 'harvest';
-          drone.workTimer = 0.8 / stats.droneSpeedMult;
+          drone.workTimer = 0.8 / operation.speed;
         } else {
-          drone.x += (dx / dist) * spd * dt;
-          drone.y += (dy / dist) * spd * dt;
+          const distance = Math.min(dist, spd * dt);
+          drone.x += (dx / dist) * distance;
+          drone.y += (dy / dist) * distance;
         }
       } else if (drone.state === 'harvest') {
         const n = drone.targetNode;
         if (!n || !this.canHarvest(state, drone.kind, n, islands)) {
           drone.targetNode = null;
-          drone.state = drone.cargo.length > 0 ? 'return' : 'seek';
+          drone.state = drone.cargo.length > 0 && !operation.combineLoads ? 'return' : 'seek';
           return;
         }
 
-        drone.workTimer -= dt;
+        drone.workTimer -= dt * efficiency;
         if (drone.workTimer <= 0) {
           n.hp -= 1;
           n.hitAnim = 0.6;
@@ -124,10 +139,13 @@ export class DroneSystem {
             n.respawnTimer = n.respawnTime;
           }
 
-          if (drone.cargo.length >= stats.droneCap || n.depleted) {
+          if (drone.cargo.length >= operation.deliveryTarget || (n.depleted && !operation.combineLoads)) {
             drone.state = 'return';
+          } else if (n.depleted) {
+            drone.targetNode = null;
+            drone.state = 'seek';
           } else {
-            drone.workTimer = 0.8 / stats.droneSpeedMult;
+            drone.workTimer = 0.8 / operation.speed;
           }
         }
       } else if (drone.state === 'return') {
@@ -154,11 +172,45 @@ export class DroneSystem {
           drone.targetNode = null;
           drone.state = 'seek';
         } else {
-          drone.x += (dx / dist) * spd * 1.15 * dt;
-          drone.y += (dy / dist) * spd * 1.15 * dt;
+          const distance = Math.min(dist, spd * 1.15 * returnSpeedMult * operation.returnSpeed * dt);
+          drone.x += (dx / dist) * distance;
+          drone.y += (dy / dist) * distance;
         }
       }
     });
+  }
+
+  private pickTarget(state: GameState, drone: DroneEntity, nodes: ResourceNode[], islands: IslandDef[], distributed: boolean): ResourceNode | null {
+    let nearest: ResourceNode | null = null;
+    let unclaimed: ResourceNode | null = null;
+    let bestDistance = Infinity;
+    let bestUnclaimedDistance = Infinity;
+    for (const node of nodes) {
+      if (!this.canHarvest(state, drone.kind, node, islands)) continue;
+      const distance = (node.x - drone.x) ** 2 + (node.y - 16 - drone.y) ** 2;
+      if (distance < bestDistance) {
+        nearest = node;
+        bestDistance = distance;
+      }
+      if (distributed && distance < bestUnclaimedDistance && !this.drones.some(other =>
+        other !== drone && other.targetNode === node && (other.state === 'move' || other.state === 'harvest'))) {
+        unclaimed = node;
+        bestUnclaimedDistance = distance;
+      }
+    }
+    return unclaimed ?? nearest;
+  }
+
+  private collectNearbyDrops(drone: DroneEntity, drops: DropItem[], deliveryTarget: number): void {
+    const resource = NODE_CONFIGS[DRONE_MODELS[drone.kind].target].resource;
+    for (let index = drops.length - 1; index >= 0 && drone.cargo.length < deliveryTarget; index--) {
+      const drop = drops[index];
+      if (drop.resource !== resource || drop.age <= 0.2 || Math.hypot(drop.x - drone.x, drop.y - drone.y) > MAGNET_RADIUS) continue;
+      // A mesma entidade sai dos drops antes de passar à carga de um único drone.
+      drops.splice(index, 1);
+      drone.cargo.push(resource);
+      this.eventBus.emit('fx:burst', { x: drop.x, y: drop.y, color: RESOURCES[resource].color, count: 4 });
+    }
   }
 
   private canHarvest(state: GameState, kind: DroneKind, node: ResourceNode, islands: IslandDef[]): boolean {

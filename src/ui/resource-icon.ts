@@ -24,5 +24,5 @@ export function getResourceIconUrl(resource: ResourceId): string {
 export function resourceIcon(resource: ResourceId, decorative = false): string {
   const name = RESOURCES[resource]?.name;
   if (!name) return '';
-  return `<img class="vale-resource-icon" src="${getResourceIconUrl(resource)}" width="20" height="20" alt="${decorative ? '' : name}" title="${name}">`;
+  return `<img class="vale-resource-icon" data-resource-guide="${resource}" src="${getResourceIconUrl(resource)}" width="20" height="20" alt="${decorative ? '' : name}" title="${name} · Ctrl+clique para saber como conseguir">`;
 }

@@ -7,13 +7,26 @@ import { ViewRect } from './world-terrain.ts';
 import { ResourceRenderer } from './ResourceRenderer.ts';
 import { BuildingRenderer } from './BuildingRenderer.ts';
 import { PlayerRenderer } from './PlayerRenderer.ts';
+import { SceneLighting } from './SceneLighting.ts';
 import { DroneRenderer } from './DroneRenderer.ts';
 import { EffectsRenderer } from './EffectsRenderer.ts';
 import { WorldSystem } from '../gameplay/WorldSystem.ts';
 import { BuildingSystem } from '../gameplay/BuildingSystem.ts';
-import { getBlueprintDistance, getNearbyStation, WAREHOUSE_POSITION } from '../config/buildings.ts';
+import { getBlueprintDistance, getNearbyStation, MERCHANT_POSITION, WAREHOUSE_POSITION } from '../config/buildings.ts';
+import { buildingGroundY, plazaBuildingGroundY, PLAYER_FEET_OFFSET } from '../gameplay/world-collision.ts';
 import type { TutorialCue } from '../domain/Tutorial.ts';
 import { drawWorldTutorial } from './world-tutorial.ts';
+import { getNearbyEndgameSite } from '../domain/Endgame.ts';
+import { renderEndgameSites } from './endgame-sites.ts';
+import { renderDroneSurveys } from './drone-surveys.ts';
+import { getNearbyDroneCache } from '../domain/DroneFleet.ts';
+
+import { renderEnemies } from './enemies.ts';
+import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
+
+import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
+import { renderDefenseAreas } from './defense-props.ts';
+import { defenseCenter, distance } from '../gameplay/defense-areas.ts';
 
 const INTERACTION_PROMPT_RANGE = 58;
 const INTERACTION_PROMPT_DELAY = 0.22;
@@ -31,6 +44,7 @@ export class CanvasRenderer {
   private interactionPromptSince = 0;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly view: ViewRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  private readonly sceneLighting = new SceneLighting();
   public worldRenderer: WorldRenderer;
   public resourceRenderer: ResourceRenderer;
   public buildingRenderer: BuildingRenderer;
@@ -76,16 +90,19 @@ export class CanvasRenderer {
     showGuides = true,
     realTime?: RealTimeSnapshot,
     isInspecting = false,
-    tutorial: TutorialCue | null = null
+    tutorial: TutorialCue | null = null,
+    enemies: readonly EnemyEntity[] = [],
+    storm?: StormDefenseSystem
   ): void {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
     const weather = realTime?.weather;
+    const reducedMotion = this.reducedMotion.matches;
 
     // 1. Céu / Mar de Nuvens
     this.worldRenderer.renderSky(ctx, w, h, realTime?.sky);
-    if (weather) this.worldRenderer.renderLightning(ctx, w, h, weather);
+    if (weather && !reducedMotion) this.worldRenderer.renderLightning(ctx, w, h, weather);
 
     ctx.save();
     const camX = w / 2 - this.camera.x * this.camera.zoom;
@@ -111,7 +128,7 @@ export class CanvasRenderer {
       const immediate = this.lastFaunaTime === undefined || realTime.jumped;
       for (const island of worldSystem.islands) {
         updateIslandFauna(
-          island, island.unlocked(state), dt, realTime.hourDecimal,
+          island, island.unlocked(state), dt, realTime.solarHourDecimal,
           showGuides ? player : undefined, immediate, weather, worldSystem.nodes
         );
       }
@@ -120,7 +137,9 @@ export class CanvasRenderer {
     this.worldRenderer.renderIslands(
       ctx, worldSystem.islands, state, worldTime, view, player, realTime?.lighting, worldSystem.nodes
     );
-    if (weather) this.worldRenderer.renderRainSplashes(ctx, worldSystem.islands, view, worldTime, weather.intensity);
+    if (weather && !reducedMotion) this.worldRenderer.renderRainSplashes(ctx, worldSystem.islands, view, worldTime, weather.intensity);
+
+    renderDefenseAreas(ctx, state);
 
     // 4. Obras e construções no mapa
     const nearbyBlueprint = showGuides ? buildingSystem.getNearbyBlueprint(player.x, player.y, state) : null;
@@ -129,33 +148,28 @@ export class CanvasRenderer {
       nearbyBlueprintId: nearbyBlueprint?.id,
       trackedBlueprintId: state.trackedBuildId
     };
-    for (const bp of buildingSystem.blueprints) {
-      const progress = buildingSystem.getBlueprintProgress(bp, state);
-      this.buildingRenderer.renderProject(ctx, bp, state, progress, guideOptions, showGuides);
-    }
-
-    // 5. Praça Central: BANCA DO MERCADOR (-95, -25) & BANCADA / ARMAZÉM (95, -25)
-    this.buildingRenderer.renderMerchantStall(ctx, -95, -25, {
-      time: worldTime,
-      near: Math.max(0, 1 - Math.hypot(player.x + 95, player.y + 25) / 95),
-      active: activeModal === 'modalMerchant' ? 1 : 0
-    });
-    this.buildingRenderer.renderWorkbenchAndWarehouse(ctx, WAREHOUSE_POSITION.x, WAREHOUSE_POSITION.y, {
-      time: worldTime,
-      near: Math.max(0, 1 - Math.hypot(player.x - WAREHOUSE_POSITION.x, player.y - WAREHOUSE_POSITION.y) / 95),
-      active: activeModal === 'modalWorkshop' ? 1 : this.effectsRenderer.warehouseOpening
-    });
-
-    // 6. Nós de Recursos + Anel Rítmico Sweet Spot
-    this.resourceRenderer.renderNodes(
-      ctx,
-      worldSystem.nodes,
-      worldSystem.islands,
-      state,
-      stats,
-      worldTime,
-      player
-    );
+    const playerDepth = player.y + PLAYER_FEET_OFFSET;
+    const drawScenery = (foreground: boolean) => {
+      for (const bp of buildingSystem.blueprints) {
+        const inFront = !bp.isBridge && buildingGroundY(bp) > playerDepth;
+        if (inFront !== foreground) continue;
+        const progress = buildingSystem.getBlueprintProgress(bp, state);
+        this.buildingRenderer.renderProject(ctx, bp, state, progress, guideOptions, showGuides);
+      }
+      if ((plazaBuildingGroundY(MERCHANT_POSITION.y) > playerDepth) === foreground) {
+        this.buildingRenderer.renderMerchantStall(ctx, MERCHANT_POSITION.x, MERCHANT_POSITION.y, {
+          active: activeModal === 'modalMerchant' ? 1 : 0
+        });
+      }
+      if ((plazaBuildingGroundY(WAREHOUSE_POSITION.y) > playerDepth) === foreground) {
+        this.buildingRenderer.renderWorkbenchAndWarehouse(ctx, WAREHOUSE_POSITION.x, WAREHOUSE_POSITION.y, {
+          active: activeModal === 'modalWorkshop' ? 1 : this.effectsRenderer.warehouseOpening
+        });
+      }
+      this.resourceRenderer.renderNodes(ctx, worldSystem.nodes, worldSystem.islands, state, stats, worldTime, player, foreground, view, reducedMotion);
+      renderEndgameSites(ctx, state, view, playerDepth, foreground);
+    };
+    drawScenery(false);
 
     // 7. Indicador de destino ao clicar no chão
     this.effectsRenderer.renderMoveTarget(ctx, player, worldTime);
@@ -166,33 +180,49 @@ export class CanvasRenderer {
     // 8b. Marcação no chão do recurso selecionado
     this.effectsRenderer.renderAttackTarget(ctx, player, stats);
 
-    // 9. Personagem + Mochila Física Empilhada
-    this.playerRenderer.renderPlayer(ctx, player, state, stats, worldTime);
+    renderEnemies(ctx, enemies, player, view, worldTime);
+    ctx.save();
+    if (player.invulnTimer > 0) ctx.globalAlpha = .76;
+    const lanternLight = this.playerRenderer.renderPlayer(ctx, player, state, stats, worldTime, realTime?.period === 'night');
+    ctx.restore();
+    drawScenery(true);
 
     // 10. Seta Guia para Projeto Rastreado
     if (showGuides && !tutorial) this.effectsRenderer.renderProjectTrackerArrow(ctx, player, state);
 
     // 11. Drones Autônomos
     this.droneRenderer.renderDrones(ctx, drones, worldTime);
+    renderDroneSurveys(ctx, state, view, worldTime);
+
+    const lighting = realTime?.lighting;
+    if (lighting) this.sceneLighting.render(ctx, view, lighting, lanternLight, state, worldSystem.nodes);
 
     // 11b. Borboletas, vaga-lumes e pétalas à deriva
     this.worldRenderer.renderAmbient(ctx, worldSystem.islands, state, worldTime, view, realTime?.lighting);
 
     // 12. Partículas & Textos Flutuantes
     this.effectsRenderer.renderWarehouseTransfers(ctx);
-    this.effectsRenderer.renderParticles(ctx);
+    if (!reducedMotion) this.effectsRenderer.renderParticles(ctx);
     this.effectsRenderer.renderFloatingTexts(ctx);
 
+    if (storm) this.worldRenderer.renderStormDischarge(ctx, storm.strike, storm.discharge);
     ctx.restore();
-    if (weather) this.worldRenderer.renderRain(ctx, w, h, worldTime, weather);
+    if (weather) this.worldRenderer.renderRain(ctx, w, h, worldTime, weather, reducedMotion);
     if (tutorial && tutorial.action !== 'deposit') {
-      drawWorldTutorial(ctx, tutorial, this.camera, player, w, h, this.reducedMotion.matches ? 0 : worldTime);
+      drawWorldTutorial(ctx, tutorial, this.camera, player, w, h, reducedMotion ? 0 : worldTime);
     }
 
     // A dica espera o jogador desacelerar perto do alvo acionado por [E].
     let label: string | null = null;
     if (showGuides && !activeModal && !isInspecting && !tutorial && Math.hypot(player.vx, player.vy) <= stats.moveSpeed * 0.2) {
-      if (nearbyBlueprint) {
+      const site = getNearbyEndgameSite(state, player.x, player.y);
+      if (state.builds.steamTower?.built && distance(player, defenseCenter('steamTower')) <= 56) {
+        label = `Abastecer torre · ${state.defense.ammo}/12`;
+      } else if (getNearbyDroneCache(state, player.x, player.y)) {
+        label = 'Recolher depósito';
+      } else if (site) {
+        label = site.name;
+      } else if (nearbyBlueprint) {
         if (getBlueprintDistance(nearbyBlueprint, player.x, player.y) < INTERACTION_PROMPT_RANGE) {
           label = nearbyBlueprint.name.split(':')[0];
         }

@@ -1,5 +1,6 @@
-import { GameState, PlayerState, ResourceId, SpecializationId } from '../domain/types.ts';
-import { UPGRADE_CATEGORIES, UPGRADES_DEF } from '../config/upgrades.ts';
+import { GameState, PlayerState, ResourceId, SpecializationId, UpgradeDef } from '../domain/types.ts';
+import { AIRSHIP_RELIC_BONUSES, UPGRADE_CATEGORIES, UPGRADES_DEF } from '../config/upgrades.ts';
+import { LEGENDARY_BRANCHES, LEGENDARY_UPGRADES } from '../config/legendaryUpgrades.ts';
 import { SPECIALIZATIONS } from '../config/specializations.ts';
 import { MACHINE_RECIPES, type MachineId } from '../config/machines.ts';
 import { BLUEPRINTS_DEF } from '../config/buildings.ts';
@@ -8,36 +9,50 @@ import { InventorySystem } from '../gameplay/InventorySystem.ts';
 import { UpgradeSystem } from '../gameplay/UpgradeSystem.ts';
 import { ProgressionSystem } from '../gameplay/ProgressionSystem.ts';
 import { MachineSystem } from '../gameplay/MachineSystem.ts';
+import { ResearchSystem } from '../gameplay/ResearchSystem.ts';
+import { ResearchView } from './ResearchView.ts';
+import { DroneFleetSystem } from '../gameplay/DroneFleetSystem.ts';
+import { DroneFleetView } from './DroneFleetView.ts';
 
 const machineRecipes = Object.values(MACHINE_RECIPES);
 
 export class WorkshopModal {
   public activeUpgradeTab: string = 'tools';
+  private researchView: ResearchView;
+  private droneFleetView: DroneFleetView;
 
   constructor(
     private inventorySystem: InventorySystem,
     private upgradeSystem: UpgradeSystem,
     private progressionSystem: ProgressionSystem,
-    private machineSystem: MachineSystem
-  ) {}
+    private machineSystem: MachineSystem,
+    researchSystem: ResearchSystem,
+    droneFleetSystem: DroneFleetSystem
+  ) {
+    this.researchView = new ResearchView(researchSystem);
+    this.droneFleetView = new DroneFleetView(droneFleetSystem, inventorySystem);
+  }
 
   render(state: GameState, player: PlayerState): void {
     const tabsEl = document.getElementById('upgradeTabs');
     if (!tabsEl) return;
 
-    const tabs = [...UPGRADE_CATEGORIES];
+    const hasCelestialCore = (state.upgrades.relicCelestialCore ?? 0) > 0;
+    const showRelics = state.phase >= 6 || hasCelestialCore;
+    const tabs: { id: string; label: string }[] = UPGRADE_CATEGORIES.filter(tab =>
+      tab.id !== 'legendary' || showRelics
+    );
+    tabs.splice(3, 0, { id: 'research', label: 'Pesquisas' });
+    if (state.builds.droneStation?.built) tabs.splice(5, 0, { id: 'drones', label: 'Drones' });
     if (state.phase >= 5) {
-      tabs.push({ id: 'specialization' as any, label: 'Especialização', icon: '' });
+      tabs.push({ id: 'specialization', label: 'Especialização' });
     }
+    if (!tabs.some(tab => tab.id === this.activeUpgradeTab)) this.activeUpgradeTab = tabs[0].id;
 
     tabsEl.innerHTML = tabs.map(t => {
       const active = this.activeUpgradeTab === t.id;
       return `
-        <button data-upg-tab="${t.id}" class="px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
-          active
-            ? 'ui-fill-honey ui-ink shadow'
-            : 'ui-fill-light ui-hover-light ui-ink-muted'
-        }">
+        <button type="button" data-upg-tab="${t.id}" aria-pressed="${active}">
           ${t.label}
         </button>
       `;
@@ -52,12 +67,23 @@ export class WorkshopModal {
 
     const listEl = document.getElementById('upgradeList');
     if (!listEl) return;
+    listEl.dataset.category = this.activeUpgradeTab;
+
+    if (this.activeUpgradeTab === 'drones') {
+      this.droneFleetView.render(listEl, state, player);
+      return;
+    }
+
+    if (this.activeUpgradeTab === 'research') {
+      this.researchView.render(listEl, state, player);
+      return;
+    }
 
     if (this.activeUpgradeTab === 'specialization') {
       listEl.innerHTML = SPECIALIZATIONS.map(sp => {
         const active = state.specialization === sp.id;
         return `
-          <div class="rounded-2xl p-4 border flex flex-col justify-between ${
+          <div class="specialization-sheet p-4 border flex flex-col justify-between ${
             active ? 'ui-fill-sand ui-edge-honey' : 'ui-fill-light ui-edge'
           }">
             <div>
@@ -65,7 +91,7 @@ export class WorkshopModal {
                 <span class="text-base font-bold ui-ink">${sp.name}</span>
                 ${
                   active
-                    ? '<span class="px-2 py-0.5 rounded-full ui-fill-honey ui-ink text-[10px] font-bold">ATIVA</span>'
+                    ? '<span class="ui-ink-moss text-xs font-bold">Ativa</span>'
                     : ''
                 }
               </div>
@@ -79,7 +105,7 @@ export class WorkshopModal {
             ? 'ui-fill-inset ui-ink-muted'
             : 'ui-fill-honey ui-hover-honey ui-ink'
         }">
-              ${active ? 'Especialização Ativa' : 'Escolher Build'}
+              ${active ? 'Especialização ativa' : 'Escolher especialização'}
             </button>
           </div>
         `;
@@ -95,50 +121,60 @@ export class WorkshopModal {
       return;
     }
 
-    const filtered = UPGRADES_DEF.filter(u => u.category === this.activeUpgradeTab);
-    const canControlMachines = this.machineSystem.hasProductionControls(state);
-    listEl.innerHTML = filtered.map(u => {
+    const filtered = UPGRADES_DEF.filter(u => u.category === this.activeUpgradeTab &&
+      (showRelics || !Object.hasOwn(AIRSHIP_RELIC_BONUSES, u.id)));
+    const production = this.activeUpgradeTab === 'automation' && this.machineSystem.hasProductionControls(state)
+      ? this.renderMachineControls(state) : '';
+    const renderUpgrade = (u: UpgradeDef) => {
       const cur = state.upgrades[u.id] || 0;
       const isMax = cur >= u.maxLevel;
-      const reqLocked = this.upgradeSystem.missingBuild(state, u);
-      const requiredName = BLUEPRINTS_DEF.find(bp => bp.id === reqLocked)?.name.split(':')[0];
+      const missingBuild = this.upgradeSystem.missingBuild(state, u);
+      const missingUpgrade = this.upgradeSystem.missingUpgrade(state, u);
+      const reqLocked = missingBuild || missingUpgrade;
+      const requiredName = missingUpgrade
+        ? UPGRADES_DEF.find(def => def.id === missingUpgrade)?.name
+        : BLUEPRINTS_DEF.find(bp => bp.id === missingBuild)?.name.split(':')[0];
       const cost = isMax ? null : u.costs[cur];
       const affordable = !reqLocked && cost && this.inventorySystem.canAfford(state, player, cost);
 
       const costHtml = isMax
         ? '<span class="ui-ink-moss font-semibold text-xs">Nível Máximo ✓</span>'
         : reqLocked
-        ? `<span class="ui-ink-honey text-xs">Requer: ${requiredName ?? 'construção concluída'}</span>`
+        ? `<span class="ui-ink-honey text-xs">Requer: ${requiredName ?? reqLocked}</span>`
         : cost
         ? Object.entries(cost).map(([resKey, amt]) => {
             const res = resKey as ResourceId;
             const have = this.inventorySystem.getTotalResource(state, player, res);
             const ok = have >= (amt || 0);
-            return `<span data-upgrade-resource data-resource="${res}" data-required="${amt || 0}" class="px-2 py-0.5 rounded-lg text-[11px] font-medium ${
+            return `<span data-upgrade-resource data-resource="${res}" data-required="${amt || 0}" class="material-count ${
               ok
-                ? 'ui-fill-moss ui-ink-moss border ui-edge-moss'
-                : 'ui-fill-clay ui-ink-clay border ui-edge-clay'
+                ? 'ui-fill-moss ui-ink-moss'
+                : 'ui-fill-clay ui-ink-clay'
             }">${resourceIcon(res)} <span data-resource-have>${have}</span>/${amt}</span>`;
           }).join(' ')
         : '';
 
       return `
-        <div class="rounded-2xl p-4 ui-fill-light border ui-edge flex flex-col justify-between gap-3">
-          <div>
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="text-sm font-bold ui-ink-honey">${u.name}</h3>
-              <span class="px-2 py-0.5 rounded-md ui-fill-light text-[11px] font-semibold ui-ink">Nv. ${cur}/${u.maxLevel}</span>
+        <div class="upgrade-entry" data-upgrade-card="${u.id}">
+          <div class="upgrade-info">
+            <div class="upgrade-name">
+              <h3>${u.name}</h3>
+              <div class="upgrade-level">
+                <span>Nv. ${cur}/${u.maxLevel}</span>
+                <span class="upgrade-notches" aria-hidden="true" style="--levels: ${u.maxLevel}; --filled: ${cur / u.maxLevel * 100}%"></span>
+              </div>
             </div>
-            <p class="text-xs ui-ink-muted mt-1 leading-relaxed">${u.desc}</p>
-            ${!isMax ? `<div class="mt-2 text-[11px] font-semibold ui-ink-sky">${u.effectText(cur)}</div>` : ''}
+            <p>${u.desc}</p>
+            ${!isMax || u.category === 'legendary' || Object.hasOwn(AIRSHIP_RELIC_BONUSES, u.id)
+              ? `<p class="upgrade-effect">${u.effectText(cur)}</p>`
+              : ''}
           </div>
-          ${u.id === 'autoMachines' && canControlMachines ? this.renderMachineControls(state) : ''}
-          <div class="pt-2 border-t ui-edge flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap gap-1.5">${costHtml}</div>
+          <div class="upgrade-order">
+            <div class="material-list">${costHtml}</div>
             ${
               !isMax && !reqLocked
                 ? `
-              <button data-buy-upg="${u.id}" ${!affordable ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+              <button data-buy-upg="${u.id}" ${!affordable ? 'disabled' : ''} class="upgrade-buy transition ${
                     affordable
                       ? 'ui-fill-honey ui-hover-honey ui-ink cursor-pointer active:scale-95'
                       : 'ui-fill-inset ui-ink-muted cursor-not-allowed'
@@ -149,7 +185,10 @@ export class WorkshopModal {
           </div>
         </div>
       `;
-    }).join('');
+    };
+    listEl.innerHTML = this.activeUpgradeTab === 'legendary'
+      ? this.renderLegendaryTree(hasCelestialCore, renderUpgrade)
+      : production + filtered.map(renderUpgrade).join('');
 
     listEl.querySelectorAll('[data-buy-upg]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -169,7 +208,7 @@ export class WorkshopModal {
 
         button.setAttribute('aria-checked', String(!paused));
         const status = button.querySelector('[data-machine-status]');
-        if (status) status.textContent = paused ? 'Automático desligado' : 'Automático ligado';
+        if (status) status.textContent = paused ? 'Manual' : 'Automático';
         if (form) form.hidden = !paused;
         this.refreshBatchStatus(listEl, state, id);
       });
@@ -184,42 +223,65 @@ export class WorkshopModal {
         quantity?.focus();
         this.refreshBatchStatus(listEl, state, id);
       });
+      this.refreshBatchStatus(listEl, state, id);
     }
   }
 
-  private renderMachineControls(state: GameState): string {
+  private renderLegendaryTree(hasCelestialCore: boolean, renderUpgrade: (upgrade: UpgradeDef) => string): string {
     return `
-      <div class="machine-controls" role="group" aria-labelledby="machineControlsTitle">
-        <h4 id="machineControlsTitle">Produção por máquina</h4>
-        <p>Desligue o automático para produzir somente a quantidade pedida.</p>
-        ${machineRecipes.map(({ id, name, outputResource }) => {
-          const built = state.builds[id]?.built && state.machines[id];
-          const enabled = Boolean(built && state.machines[id].paused !== true);
-          const status = !built ? 'Por construir' : enabled ? 'Automático ligado' : 'Automático desligado';
-          const remaining = built ? state.machines[id].batchRemaining ?? 0 : 0;
+      <div class="progression-tree" data-root-unlocked="${hasCelestialCore}">
+        <header class="progression-root">
+          ${resourceIcon('relic', true)}
+          <div>
+            <h3>Coração Celeste</h3>
+            <p>${hasCelestialCore
+              ? 'Forjado · os dois ramos estão disponíveis.'
+              : 'Forje o Coração em Especiais para abrir os dois ramos.'}</p>
+          </div>
+        </header>
+        <div class="progression-branches">
+          ${LEGENDARY_BRANCHES.map(branch => `
+            <section class="progression-branch" aria-label="${branch.label}">
+              <h4>${branch.label}</h4>
+              ${branch.upgrades.map(id => renderUpgrade(LEGENDARY_UPGRADES.find(upgrade => upgrade.id === id)!)).join('')}
+            </section>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  private renderMachineControls(state: GameState): string {
+    const builtMachines = machineRecipes.filter(({ id }) => state.builds[id]?.built && state.machines[id]);
+    return `
+      <section class="machine-controls" aria-labelledby="machineControlsTitle">
+        <h3 id="machineControlsTitle">Produção</h3>
+        <p>${builtMachines.length ? 'Use o modo manual para pedir uma quantidade específica.' : 'Construa uma máquina para controlar a produção aqui.'}</p>
+        ${builtMachines.map(({ id, name, outputResource }) => {
+          const enabled = state.machines[id].paused !== true;
           return `
-            <button type="button" role="switch" aria-labelledby="machine-name-${id}" aria-checked="${enabled}"
-              data-machine-switch="${id}" class="machine-switch" ${built ? '' : 'disabled'}>
-              <span class="machine-switch-info">
-                <span id="machine-name-${id}">${name}</span>
-                <small data-machine-status>${status}</small>
-              </span>
-              <span class="machine-switch-track" aria-hidden="true"></span>
-            </button>
-            ${built ? `
-              <form data-machine-batch="${id}" class="machine-batch" ${enabled ? 'hidden' : ''}>
-                <label for="batch-quantity-${id}">Quantidade · <span aria-hidden="true">${resourceIcon(outputResource, true)}</span> ${MACHINE_RECIPES[id].floatText}</label>
+            <article class="machine-card">
+              <header class="machine-card-header">
+                <h4 id="machine-name-${id}">${resourceIcon(outputResource)} ${name}</h4>
+                <button type="button" role="switch" aria-labelledby="machine-name-${id}" aria-checked="${enabled}"
+                  aria-controls="batch-${id}" data-machine-switch="${id}" class="machine-switch">
+                  <span data-machine-status>${enabled ? 'Automático' : 'Manual'}</span>
+                  <span class="machine-switch-track" aria-hidden="true"></span>
+                </button>
+              </header>
+              <form id="batch-${id}" data-machine-batch="${id}" class="machine-batch" ${enabled ? 'hidden' : ''}>
+                <label for="batch-quantity-${id}">Quantidade</label>
                 <div class="machine-batch-actions">
                   <input id="batch-quantity-${id}" type="number" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" required inputmode="numeric" class="vale-input">
-                  <button class="ui-fill-moss ui-hover-moss" type="submit">Produzir</button>
-                  <button class="ui-fill-inset" type="button" data-cancel-batch ${remaining ? '' : 'hidden'}>Cancelar</button>
+                  <button class="ui-fill-honey ui-hover-honey" type="submit">Produzir</button>
+                  <button class="ui-fill-inset" type="button" data-cancel-batch hidden>Cancelar</button>
                 </div>
-                <p role="status" data-batch-status>${remaining ? `Restam ${remaining} un. no pedido` : ''}</p>
+                <p role="status" data-batch-status></p>
               </form>
-            ` : ''}
+            </article>
           `;
         }).join('')}
-      </div>
+      </section>
     `;
   }
 
@@ -240,6 +302,16 @@ export class WorkshopModal {
   refreshResources(state: GameState, player: PlayerState): void {
     const listEl = document.getElementById('upgradeList');
     if (!listEl || this.activeUpgradeTab === 'specialization') return;
+
+    if (this.activeUpgradeTab === 'drones') {
+      this.droneFleetView.refresh(listEl, state, player);
+      return;
+    }
+
+    if (this.activeUpgradeTab === 'research') {
+      this.researchView.refresh(listEl, state);
+      return;
+    }
 
     if (this.activeUpgradeTab === 'automation') {
       for (const { id } of machineRecipes) this.refreshBatchStatus(listEl, state, id);

@@ -1,5 +1,8 @@
 import { AudioManager } from '../audio/AudioManager.ts';
 import { EventBus } from '../core/EventBus.ts';
+import { getWarehouseArt, setWarehouseArt } from '../rendering/warehouse-art.ts';
+
+const CAMERA_FOLLOW_KEY = 'oficina-do-vale:camera-follow';
 
 export class SettingsModal {
   constructor(
@@ -7,7 +10,38 @@ export class SettingsModal {
     private eventBus: EventBus
   ) {}
 
-  init(onResetConfirmed: () => void): void {
+  init(
+    onResetConfirmed: () => void,
+    onWarehouseArtChanged: () => void,
+    onCameraFollowChanged: (follow: boolean) => void
+  ): void {
+    const cameraFollow = document.querySelector<HTMLInputElement>('#cameraFollowToggle');
+    if (cameraFollow) {
+      try {
+        cameraFollow.checked = window.localStorage.getItem(CAMERA_FOLLOW_KEY) !== 'false';
+      } catch {
+        cameraFollow.checked = true;
+      }
+      onCameraFollowChanged(cameraFollow.checked);
+      cameraFollow.addEventListener('change', () => {
+        onCameraFollowChanged(cameraFollow.checked);
+        try {
+          window.localStorage.setItem(CAMERA_FOLLOW_KEY, String(cameraFollow.checked));
+        } catch {
+          // A configuração continua valendo durante a sessão.
+        }
+      });
+    }
+
+    const artSelect = document.querySelector<HTMLSelectElement>('#warehouseArtSelect');
+    if (artSelect) {
+      artSelect.value = getWarehouseArt();
+      artSelect.addEventListener('change', () => {
+        setWarehouseArt(artSelect.value === 'classic' ? 'classic' : 'illustrated');
+        onWarehouseArtChanged();
+      });
+    }
+
     // 1. Sliders de Volume
     const masterSlider = document.getElementById('volMasterSlider') as HTMLInputElement | null;
     if (masterSlider) {
@@ -69,20 +103,24 @@ export class SettingsModal {
     const btnResetCancel = document.getElementById('btnResetCancel');
     const btnResetConfirm = document.getElementById('btnResetConfirm');
 
-    if (btnResetAsk && resetBox) {
-      btnResetAsk.addEventListener('click', () => resetBox.classList.remove('hidden'));
-    }
+    btnResetAsk?.addEventListener('click', () => {
+      resetBox?.classList.remove('hidden');
+      btnResetAsk.setAttribute('aria-expanded', 'true');
+      btnResetCancel?.focus();
+    });
+    btnResetCancel?.addEventListener('click', () => {
+      this.dismissReset();
+      btnResetAsk?.focus();
+    });
+    btnResetConfirm?.addEventListener('click', () => {
+      this.dismissReset();
+      onResetConfirmed();
+    });
+  }
 
-    if (btnResetCancel && resetBox) {
-      btnResetCancel.addEventListener('click', () => resetBox.classList.add('hidden'));
-    }
-
-    if (btnResetConfirm && resetBox) {
-      btnResetConfirm.addEventListener('click', () => {
-        resetBox.classList.add('hidden');
-        onResetConfirmed();
-      });
-    }
+  dismissReset(): void {
+    document.getElementById('resetConfirmBox')?.classList.add('hidden');
+    document.getElementById('btnResetAsk')?.setAttribute('aria-expanded', 'false');
   }
 
   syncSliders(): void {

@@ -105,6 +105,7 @@
     .task.done .task-title { color:#a8b4a0; text-decoration:line-through; text-decoration-color:#74866b; }
     .task-desc { margin:5px 0 0; color:#93a0a2; font-size:12.5px; line-height:1.55; }
     .task.done .task-desc { color:#69766b; }
+    .task-status-instruction { margin:8px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
     .task-image { margin-top:10px; }
     .task-image img:not([hidden]) { display:block; max-width:100%; max-height:280px; object-fit:contain; border-radius:4px; }
     .task-image-controls { display:flex; gap:7px; flex-wrap:wrap; margin-top:7px; }
@@ -144,6 +145,9 @@
     .task-dependencies { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 10px; margin-top:10px; color:var(--muted); font:11px var(--mono); }
     .task-dependencies a { color:var(--blue); overflow-wrap:anywhere; }
     .task:target { outline:1px solid var(--green); }
+    .lot-nav { margin:24px 0; color:var(--text); font-size:13px; }
+    .lot-links { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:8px; }
+    .lot-links a { color:var(--blue); }
     .task-dialog { width:min(480px, calc(100% - 40px)); max-height:85vh; box-sizing:border-box; padding:20px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:var(--radius); }
     .task-dialog::backdrop { background:#000a; }
     .task-dialog h2 { margin:0 0 16px; font-size:18px; }
@@ -221,10 +225,25 @@
         <button class="copy-btn" id="new-task" type="button">+ NOVA TAREFA</button>
         <button class="copy-btn" id="copy-checklist" type="button">Copiar tudo</button>
         <button class="copy-btn copy-selection" id="copy-selected" type="button" disabled>Copiar tarefas</button>
+        <button class="filter" id="watch-checklist" type="button" hidden>Ativar atualização automática</button>
         <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
         <button class="reset" id="reset" type="button">Limpar progresso</button>
       </div>
     </div>
+
+    <nav class="lot-nav" aria-label="Lotes da expansão e endgame">
+      <strong>Expansão e endgame</strong>
+      <div class="lot-links">
+        <a href="#lote-m0">M0 · Auditoria e preparação</a>
+        <a href="#lote-m1">M1 · Endgame e progressão permanente</a>
+        <a href="#lote-m2">M2 · Economia e contratos</a>
+        <a href="#lote-m3">M3 · Evolução da automação</a>
+        <a href="#lote-m4">M4 · Combate e inimigos</a>
+        <a href="#lote-m5">M5 · Tempestades e defesa</a>
+        <a href="#lote-m6">M6 · Novas fases do arquipélago</a>
+        <a href="#lote-m7">M7 · Expedições avançadas e fechamento da Ascensão</a>
+      </div>
+    </nav>
 
     <section class="section" data-section="coleta">
       <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-coleta" aria-label="Editar seção">Coleta e controles</h2><span class="section-line"></span><span class="section-count"></span></div>
@@ -315,7 +334,7 @@
           </div>
           <div class="task-meta"><span class="task-id">#12</span></div>
         </article>
-        <article class="task" data-id="14" data-default-status="pending">
+        <article class="task" data-id="14" data-default-status="done">
           <span class="status-mark" aria-hidden="true"></span>
           <div class="task-main">
             <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-14-title">Sincronizar o ciclo do dia e a fauna com a hora real</h3>
@@ -341,7 +360,7 @@ Stack e arquivos: TypeScript e Canvas 2D. Revisar src/rendering/BuildingRenderer
           </div>
           <div class="task-meta"><span class="task-id">#15</span></div>
         </article>
-        <article class="task" data-id="16" data-default-status="pending">
+        <article class="task" data-id="16" data-default-status="done">
           <span class="status-mark" aria-hidden="true"></span>
           <div class="task-main">
             <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-16-title">Adicionar chuva aleatória e reações da fauna</h3>
@@ -355,7 +374,7 @@ Stack e arquivos: TypeScript, Canvas 2D e Web Audio API. Integrar o clima ao rel
           </div>
           <div class="task-meta"><span class="task-id">#16</span></div>
         </article>
-        <article class="task" data-id="17" data-default-status="pending">
+        <article class="task" data-id="17" data-default-status="done">
           <span class="status-mark" aria-hidden="true"></span>
           <div class="task-main">
             <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-17-title">Sortear a posição dos recursos nas ilhas</h3>
@@ -492,6 +511,415 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
           </div>
           <div class="task-meta"><span class="task-id">#28</span></div>
         </article>
+        <article class="task" data-id="29" data-default-status="in-progress">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-29-title">Polir o jogo inteiro, da entrada à Ascensão</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-29-desc">Revisar todas as telas, controles, ilhas, construções, personagens, recursos, animações, efeitos e sons em rodadas curtas, começando pela primeira jornada e incluindo todo o endgame. Unificar a direção de arte artesanal e a leitura dos painéis, usando peças e quadros próprios para a animação quando fizer sentido e preservando as versões anteriores para comparação. Concluir com uma revisão em jogo no desktop e no celular, cobrindo os estados raros e usando o roteiro anexo para registrar o antes, o depois e o que foi verificado.</p>
+            <p><a class="task-file-attachment" href="./POLIMENTO_DO_JOGO.txt">Abrir roteiro e critérios de polimento</a></p>
+          </div>
+          <div class="task-meta"><span class="task-id">#29</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m0" data-section="lote-m0">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m0" aria-label="Editar seção">M0 · Auditoria e preparação</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M0-01" data-default-status="pending">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-01-title">Validar a versão atual</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-01-desc">Rodar typecheck, testes unitários, E2E e build. Fazer uma rodada jogável e registrar o que passou e o que precisa de correção antes de expandir.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M0-01</span></div>
+        </article>
+        <article class="task" data-id="M0-02" data-default-status="done" data-default-dependencies="M0-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-02-title">Auditar clima, fauna e sorteios</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-02-desc">Conferir dia/noite pela hora local, chuva, reações da fauna e posição dos recursos nas tarefas #14, #16 e #17. Mapear quais sistemas existentes serão ampliados. Atualizar o status das tarefas antigas conforme os critérios verificados.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M0-02</span></div>
+        </article>
+        <article class="task" data-id="M0-03" data-default-status="done" data-default-dependencies="M0-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-03-title">Criar testes de balanceamento econômico</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-03-desc">Registrar a economia atual como referência. Conferir a venda do Cristal Etéreo a 145 moedas, a produção automática e o peso da mineração, coleta, máquinas e contratos na renda.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M0-03</span></div>
+        </article>
+        <article class="task" data-id="M0-04" data-default-status="done" data-default-dependencies="M0-02">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-04-title">Injetar RNG no WorldSystem e preparar seed</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-04-desc">Usar RNG injetado nos sorteios e preparar uma seed reproduzível para geração futura. Testar repetibilidade e preservar o comportamento dos mundos já salvos.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M0-04</span></div>
+        </article>
+        <article class="task" data-id="M0-06" data-default-status="done" data-default-dependencies="M0-02 M0-03 M0-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-06-title">Validar a base e os critérios de expansão</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M0-06-desc">Fechar a auditoria com a base estável e a lista de sistemas a reaproveitar. Aplicar em cada lote o Modular Monolith, com regras de negócio nos respectivos sistemas, RNG injetado onde houver sorteio, testes unitários para mecânicas novas e uma experiência jogável validada antes do próximo lote. Manter o estilo Cozy Steampunk, o mundo acolhedor e o retorno visual e sonoro satisfatório. Buscar progressão gradual com recompensas perceptíveis, sem exigir presença contínua nem punir a automação. Verificar saves, drones travados, duplicação de recursos, bloqueios de progressão e avisos de eventos em sessões curtas e longas.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M0-06</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m1" data-section="lote-m1">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m1" aria-label="Editar seção">M1 · Endgame e progressão permanente</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M1-01" data-default-status="done" data-default-dependencies="M0-06">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-01-title">Abrir a progressão de Relíquias Ancestrais</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-01-desc">Partir do fim da fase 6. Conferir o fluxo atual da Cidadela Celeste (6 engrenagens, 3 cristais etéreos, 85 segundos e uma Relíquia Ancestral) e do Coração Celeste de nível único. Após obter o Coração, dar às relíquias novos usos de endgame.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M1-01</span></div>
+        </article>
+        <article class="task" data-id="M1-02" data-default-status="done" data-default-dependencies="M1-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-02-title">Adicionar a árvore lendária</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-02-desc">Implementar Maestria de Coleta para produção manual e Engenharia Ancestral para melhorias de máquinas. Preparar Núcleo de Automação e Expansão Celeste para os módulos de M3 e as regiões de M6. Combinar melhorias permanentes e níveis quando houver ganho funcional.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M1-02</span></div>
+        </article>
+        <article class="task" data-id="M1-03" data-default-status="done" data-default-dependencies="M1-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-03-title">Criar pesquisas com Plantas Técnicas</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-03-desc">Conferir o consumo atual de sete Plantas Técnicas e aproveitar as que continuam vindo dos contratos. Criar uma árvore independente dos upgrades comuns. Cada pesquisa deve desbloquear algo funcional, como blueprints, melhorias de máquinas e tecnologias de drones, combate ou exploração ligadas aos respectivos lotes.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M1-03</span></div>
+        </article>
+        <article class="task" data-id="M1-04" data-default-status="done" data-default-dependencies="M1-02 M1-03">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-04-title">Criar três objetivos jogáveis após a fase 6</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-04-desc">Dar continuidade à jornada com restauração de uma estrutura ancestral, reconstrução de uma área e recuperação de uma tecnologia esquecida. Variar as atividades e distribuir recompensas perceptíveis ao longo de cada objetivo.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M1-04</span></div>
+        </article>
+        <article class="task" data-id="M1-05" data-default-status="done" data-default-dependencies="M1-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-05-title">Validar o ciclo de endgame</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M1-05-desc">Jogar a transição pela Cidadela Celeste e pelo Coração Celeste. Confirmar que as relíquias e plantas excedentes continuam úteis e que existem pelo menos três objetivos relevantes após a fase 6. Cobrir progressão e recarga do save em testes.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M1-05</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m2" data-section="lote-m2">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m2" aria-label="Editar seção">M2 · Economia e contratos</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M2-01" data-default-status="done" data-default-dependencies="M1-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-01-title">Simular a renda de 1, 2 e 3 drones de cristal</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-01-desc">Comparar a produção e a receita em diferentes períodos de jogo antes de fechar os parâmetros de demanda. Usar os testes da economia atual como referência.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M2-01</span></div>
+        </article>
+        <article class="task" data-id="M2-02" data-default-status="done" data-default-dependencies="M2-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-02-title">Implementar demanda e recuperação de preços</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-02-desc">Ampliar o EconomySystem para reduzir temporariamente o preço com vendas concentradas do mesmo recurso, respeitar um preço mínimo e recuperar a demanda pelo relógio da simulação. Cobrir o efeito de vendas sucessivas e a recuperação sem depender da hora real.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M2-02</span></div>
+        </article>
+        <article class="task" data-id="M2-03" data-default-status="done" data-default-dependencies="M2-02">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-03-title">Mostrar preços e desvalorização no mercador</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-03-desc">Exibir o preço vigente antes da venda e sinalizar quando estiver desvalorizado. Conferir que o valor mostrado corresponde ao valor recebido.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M2-03</span></div>
+        </article>
+        <article class="task" data-id="M2-04" data-default-status="done" data-default-dependencies="M1-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-04-title">Criar reputação do mercador</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-04-desc">Dar reputação ao concluir contratos. Criar níveis que liberam contratos, projetos, recompensas especiais, descontos em tecnologias específicas e expedições comerciais melhores.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M2-04</span></div>
+        </article>
+        <article class="task" data-id="M2-05" data-default-status="done" data-default-dependencies="M2-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-05-title">Ampliar os contratos com exploração e expedição</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-05-desc">Manter os contratos de entrega e três ofertas simultâneas no ContractSystem. Adicionar exploração em ilhas e localização de recursos, além de expedições com materiais especiais pelo dirigível. Preparar o catálogo para receber caça e defesa nos lotes que introduzem essas atividades.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M2-05</span></div>
+        </article>
+        <article class="task" data-id="M2-06" data-default-status="done" data-default-dependencies="M2-03 M2-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-06-title">Validar a economia e os contratos</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M2-06-desc">Repetir as simulações com o mercado dinâmico. Conferir se as atividades econômicas seguem úteis e testar preços, recuperação, progressão da reputação, recompensas e manutenção das três ofertas.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M2-06</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m3" data-section="lote-m3">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m3" aria-label="Editar seção">M3 · Evolução da automação</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M3-01" data-default-status="done" data-default-dependencies="M2-06">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-01-title">Criar o encaixe de módulos e especializações</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-01-desc">Evoluir as quatro categorias atuais, com até três níveis de aquisição, e preservar os bônus de carga da especialização e do Coração Celeste. Definir instalação, troca e efeitos por drone ou categoria. Integrar os desbloqueios com Núcleo de Automação e pesquisa.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M3-01</span></div>
+        </article>
+        <article class="task" data-id="M3-02" data-default-status="done" data-default-dependencies="M3-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-02-title">Adicionar módulos de Carga, Velocidade e Ímã</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-02-desc">Carga amplia o transporte e reduz viagens ao armazém. Velocidade acelera deslocamento e coleta. Ímã atrai recursos próximos e melhora o transporte. Testar bônus combinados, capacidade e entrega sem duplicação.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M3-02</span></div>
+        </article>
+        <article class="task" data-id="M3-03" data-default-status="done" data-default-dependencies="M3-02">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-03-title">Introduzir drones Mk II e Mk III</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-03-desc">Vincular os níveis tecnológicos a novas funções operacionais, comportamento configurável e especializações. Começar pelo Drone Explorador, que encontra áreas e recursos especiais. Integrar Sentinela, Reparador e Escudo quando existirem ameaças e reparos.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M3-03</span></div>
+        </article>
+        <article class="task" data-id="M3-04" data-default-status="done" data-default-dependencies="M3-03">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-04-title">Validar a automação modular</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M3-04-desc">Jogar com drones atuais, módulos e evoluções. Testar troca de módulos, reaproveitamento dos bônus existentes, recarga do save, comportamento e entrega de recursos sem travamentos.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M3-04</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m4" data-section="lote-m4">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m4" aria-label="Editar seção">M4 · Combate e inimigos</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M4-01" data-default-status="done" data-default-dependencies="M3-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-01-title">Criar a base do combate</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-01-desc">Reaproveitar arco e alcance existentes com alvos próprios, separados dos nós de coleta. Adicionar vida e dano do jogador e dos inimigos, invulnerabilidade após dano, knockback, dash com invulnerabilidade na esquiva, feedback visual e sonoro e melhorias de combate via pesquisa.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M4-01</span></div>
+        </article>
+        <article class="task" data-id="M4-02" data-default-status="done" data-default-dependencies="M4-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-02-title">Implementar desmaio e recuperação</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-02-desc">Ao zerar a vida, derrubar uma quantidade limitada da mochila, retornar rapidamente ao armazém e restaurar a condição do jogador. Preservar o estoque do armazém e o progresso. Definir e testar a persistência da saúde.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M4-02</span></div>
+        </article>
+        <article class="task" data-id="M4-03" data-default-status="done" data-default-dependencies="M4-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-03-title">Criar o Corvo Sucateiro</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-03-desc">Introduzir o encontro mais simples na Clareira. O corvo rouba um recurso do chão, foge ao ser atingido e devolve o item roubado.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M4-03</span></div>
+        </article>
+        <article class="task" data-id="M4-04" data-default-status="done" data-default-dependencies="M4-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-04-title">Criar o Gremlin de Ferrugem</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-04-desc">Fazer o gremlin aparecer perto de máquinas e drones, atacar equipamentos e desativar drones temporariamente. Após tomar dano, ele foge ou se esconde. Definir como estados de repouso, perseguição, ataque e fuga são usados por cada inimigo. Adotar comportamento e colisões próprios com a direção de arte da fauna.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M4-04</span></div>
+        </article>
+        <article class="task" data-id="M4-05" data-default-status="done" data-default-dependencies="M4-02 M4-03 M4-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-05-title">Validar os dois primeiros encontros</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-05-desc">Jogar os encontros com Corvo e Gremlin. Testar dano, esquiva, repouso, perseguição, fuga, desmaio, retorno ao armazém e recuperação dos recursos. Confirmar que o combate convive com a coleta.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M4-05</span></div>
+        </article>
+        <article class="task" data-id="M4-06" data-default-status="done" data-default-dependencies="M4-05 M2-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-06-title">Adicionar contratos de caça</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-06-desc">Usar os encontros validados para oferecer contratos de derrota de criaturas específicas. Integrar à reputação do mercador e testar objetivos, recompensas e três ofertas simultâneas.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M4-06</span></div>
+        </article>
+        <article class="task" data-id="M4-07" data-default-status="done" data-default-dependencies="M4-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-07-title">Ampliar o bestiário por região</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M4-07-desc">Adicionar o Golem de Ardósia como mini-elite da Colina de Ferro, a Mariposa Corrompida na Ilha de Cristal e a Coruja Etérea Corrompida como inimigo noturno avançado. Introduzir bosses regionais em etapas e validar cada encontro.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M4-07</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m5" data-section="lote-m5">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m5" aria-label="Editar seção">M5 · Tempestades e defesa</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M5-01" data-default-status="done" data-default-dependencies="M4-06 M4-07">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-01-title">Adicionar ameaças à tempestade de nível 3</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-01-desc">Ampliar RainCycle e reaproveitar WorldRenderer e fauna. Criar Faíscas de Tempestade, raios que ameaçam drones desprotegidos e desativação temporária de equipamentos. Dar aviso prévio no HUD.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M5-01</span></div>
+        </article>
+        <article class="task" data-id="M5-02" data-default-status="done" data-default-dependencies="M5-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-02-title">Implementar eventos com nível de ameaça</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-02-desc">Vincular frequência e intensidade à progressão e ao contexto, com limites definidos. Ameaças podem acontecer fora da noite e a compra de drones por si só não aumenta a quantidade de inimigos. Mostrar aviso, duração, formas de prevenção, possíveis recompensas e opções de recuperação sem perda permanente.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M5-02</span></div>
+        </article>
+        <article class="task" data-id="M5-03" data-default-status="done" data-default-dependencies="M5-02">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-03-title">Construir Lanterna de Cristal e Para-raios</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-03-desc">Liberar os blueprints pela pesquisa. Começar com a zona segura da Lanterna de Cristal e a área protegida contra descargas do Para-raios. Validar a função de cada construção em jogo.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M5-03</span></div>
+        </article>
+        <article class="task" data-id="M5-04" data-default-status="done" data-default-dependencies="M5-03 M3-03">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-04-title">Integrar Torre de Vapor, Escudo e Drone Sentinela</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-04-desc">Adicionar defesa contra inimigos com munição e manutenção controladas para a Torre de Vapor. O Sentinela protege máquinas e drones próximos. O módulo de Escudo reduz danos e risco de desativação.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M5-04</span></div>
+        </article>
+        <article class="task" data-id="M5-05" data-default-status="done" data-default-dependencies="M5-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-05-title">Jogar e validar a defesa antes da manutenção</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-05-desc">Testar avisos, tempestades, inimigos, frequência dos eventos, desativação temporária e eficácia das proteções. Confirmar que o jogador tem tempo de reagir e que automatizar a produção continua valendo a pena.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M5-05</span></div>
+        </article>
+        <article class="task" data-id="M5-06" data-default-status="done" data-default-dependencies="M5-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-06-title">Adicionar durabilidade e recuperação de equipamentos</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-06-desc">Após validar a defesa, adicionar durabilidade e reparo com materiais na Estação de Drones. Implementar Posto de Reparo e Drone Reparador para recuperar equipamentos. Definir a persistência de danos e testar o retorno à operação. Preservar os drones e evitar consumo passivo na ausência do jogador.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M5-06</span></div>
+        </article>
+        <article class="task" data-id="M5-07" data-default-status="done" data-default-dependencies="M5-06 M2-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-07-title">Adicionar contratos de defesa e validar o lote</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M5-07-desc">Oferecer contratos de proteção de estruturas durante eventos, mantendo três ofertas e ligando recompensas à reputação. Validar o ciclo completo de aviso, prevenção, defesa, recuperação e recompensa.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M5-07</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m6" data-section="lote-m6">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m6" aria-label="Editar seção">M6 · Novas fases do arquipélago</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M6-01" data-default-status="done" data-default-dependencies="M5-07 M1-02">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-01-title">Fase 7 · Defesa do Vale</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-01-desc">Criar invasões, ampliar a infraestrutura, conectar tecnologias defensivas, contratos avançados e as primeiras melhorias lendárias. Validar a transição da fase 6 e o progresso da fase 7.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M6-01</span></div>
+        </article>
+        <article class="task" data-id="M6-02" data-default-status="done" data-default-dependencies="M6-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-02-title">Fase 8 · Fronteira Etérea</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-02-desc">Desbloquear uma nova ilha pela Expansão Celeste. Adicionar projetos, nós de Aço Celeste e Fio de Éter, recompensas e objetivos de exploração.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M6-02</span></div>
+        </article>
+        <article class="task" data-id="M6-03" data-default-status="done" data-default-dependencies="M6-02">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-03-title">Ligar os recursos da ilha a várias cadeias de produção</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-03-desc">Adicionar Fundição de Aço e Refinaria Etérea, receitas e usos dos novos recursos em mais de uma cadeia de progressão. Jogar a fase 8 e conferir que há motivos para voltar à ilha.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M6-03</span></div>
+        </article>
+        <article class="task" data-id="M6-04" data-default-status="done" data-default-dependencies="M6-03 M0-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-04-title">Fase 9 · Gerar um mundo de Ascensão</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-04-desc">Usar uma seed reproduzível para variar distribuição de recursos e desafios. Garantir que o arquipélago possa ser reconstruído em cada ciclo e testar acessos e recursos sem bloqueios de progressão.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M6-04</span></div>
+        </article>
+        <article class="task" data-id="M6-05" data-default-status="done" data-default-dependencies="M6-04">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-05-title">Criar o fluxo voluntário da Ascensão</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-05-desc">Após a fase 9, permitir iniciar um novo ciclo com dificuldade gradual, recompensas de endgame e escolha das melhorias permanentes preservadas. Mostrar com clareza o que será perdido e mantido antes de confirmar o reset.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M6-05</span></div>
+        </article>
+        <article class="task" data-id="M6-06" data-default-status="done" data-default-dependencies="M6-05">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-06-title">Validar as fases 7 a 9 e a troca de ciclo</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M6-06-desc">Jogar a progressão das três fases e a primeira Ascensão. Testar seed repetida, variedade entre seeds, preservação de melhorias, aumento de dificuldade e recuperação de save durante a troca de ciclo.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M6-06</span></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="lote-m7" data-section="lote-m7">
+      <div class="section-head"><h2 class="section-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="section-lote-m7" aria-label="Editar seção">M7 · Expedições avançadas e fechamento da Ascensão</h2><span class="section-line"></span><span class="section-count"></span></div>
+      <div class="task-list">
+        <article class="task" data-id="M7-01" data-default-status="done" data-default-dependencies="M6-06">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-01-title">Criar escolhas de rota nas expedições</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-01-desc">Reaproveitar as três rotas atuais do AirshipSystem. Oferecer viagem segura e alternativa mais arriscada com recompensas adicionais. Informar risco e recompensa antes da saída e limitar perdas em caso de falha.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M7-01</span></div>
+        </article>
+        <article class="task" data-id="M7-02" data-default-status="done" data-default-dependencies="M7-01">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-02-title">Adicionar encontros, escolta e cargas especiais</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-02-desc">Incluir criaturas aéreas, tempestades, escolta de drones e cargas raras. Usar RNG injetado para os eventos e conectar os resultados aos contratos e expedições comerciais.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M7-02</span></div>
+        </article>
+        <article class="task" data-id="M7-03" data-default-status="done" data-default-dependencies="M7-02">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-03-title">Integrar as expedições aos ciclos de Ascensão</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-03-desc">Conectar rotas, recompensas e desafios do dirigível aos ciclos e testar a convivência com as tecnologias permanentes. Conferir que falhar numa viagem preserva o progresso acumulado.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M7-03</span></div>
+        </article>
+        <article class="task" data-id="M7-04" data-default-status="done" data-default-dependencies="M7-03">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div class="task-main">
+            <h3 class="task-title editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-04-title">Validar a expansão completa</h3>
+            <p class="task-desc editable" contenteditable="plaintext-only" spellcheck="true" data-edit-key="task-M7-04-desc">Testar caminhos seguros e arriscados, recompensas, falhas de expedição e continuidade após Ascensão. Repassar a progressão da fase 6 aos novos ciclos, os critérios de M0 e a matriz de saves locais, na nuvem, importados e exportados.</p>
+          </div>
+          <div class="task-meta"><span class="task-id">#M7-04</span></div>
+        </article>
       </div>
     </section>
 
@@ -552,7 +980,14 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
   <script>
     (() => {
       const STORAGE_KEY = 'oficina-do-vale-checklist-v1';
+      const TASK_STATUS_INSTRUCTION = 'Ao iniciar esta tarefa, mude o status no checklist para Em andamento. Ao terminar, mude para Concluída.';
       const tasks = [...document.querySelectorAll('.task')];
+      const sourceStatuses = new Map(tasks.map(task => [task.dataset.id, task.dataset.defaultStatus || 'pending']));
+      const validStatuses = new Set(['pending', 'backlog', 'in-progress', 'done']);
+      const defaultDependencies = new Map(
+        tasks.filter(task => task.dataset.defaultDependencies)
+          .map(task => [task.dataset.id, task.dataset.defaultDependencies.split(' ')])
+      );
       const editables = [...document.querySelectorAll('[data-edit-key]')];
       const sections = [...document.querySelectorAll('[data-section]')];
       const taskTemplate = document.getElementById('task-template');
@@ -577,7 +1012,7 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
       const state = readState();
       const selectedTasks = new Set(state.selectedTaskIds);
       const patchTasks = new Set(Array.isArray(state.patchTaskIds) ? state.patchTaskIds : []);
-      let imageDatabase;
+      let checklistDatabase;
 
       function readState() {
         try {
@@ -586,6 +1021,26 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
           const statuses = stored.statuses || Object.fromEntries(
             Object.entries(stored.checks || {}).map(([id, checked]) => [id.replace('task-', ''), checked ? 'done' : 'pending'])
           );
+          // Aplica o resultado da auditoria uma vez aos checklists já salvos.
+          if (!stored.m002AuditApplied) {
+            for (const id of ['14', '16', '17', 'M0-02']) delete statuses[id];
+          }
+          const selectedTaskIds = new Set(Array.isArray(stored.selectedTaskIds) ? stored.selectedTaskIds : []);
+          const previousSourceStatuses = stored.sourceStatuses ?? {
+            'M0-03': stored.m003AuditStatus,
+            'M0-04': stored.m004SeedStatus
+          };
+          for (const [id, status] of sourceStatuses) {
+            if (Object.hasOwn(previousSourceStatuses, id) && previousSourceStatuses[id] !== status) {
+              delete statuses[id];
+              selectedTaskIds.delete(id);
+            }
+          }
+          if (!stored.completedSelectionCleanupApplied) {
+            for (const id of selectedTaskIds) {
+              if ((statuses[id] ?? sourceStatuses.get(id)) === 'done') selectedTaskIds.delete(id);
+            }
+          }
           return {
             statuses,
             content: stored.content || {},
@@ -594,7 +1049,7 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
             textAttachments: stored.textAttachments || {},
             statusFilter: stored.statusFilter,
             patchTaskIds: stored.patchTaskIds,
-            selectedTaskIds: Array.isArray(stored.selectedTaskIds) ? stored.selectedTaskIds : []
+            selectedTaskIds: [...selectedTaskIds]
           };
         } catch {
           return { statuses: {}, content: {}, customTasks: [], dependencies: {}, textAttachments: {}, selectedTaskIds: [] };
@@ -612,6 +1067,9 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
         state.statusFilter = activeFilter;
         state.selectedTaskIds = [...selectedTasks];
         state.patchTaskIds = [...patchTasks];
+        state.m002AuditApplied = true;
+        state.completedSelectionCleanupApplied = true;
+        state.sourceStatuses = Object.fromEntries(sourceStatuses);
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
         catch { showCopyStatus('NÃO FOI POSSÍVEL SALVAR LOCALMENTE.'); }
       }
@@ -634,8 +1092,8 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
         });
       }
 
-      function setTaskStatus(task, status) {
-        if (task.dataset.status !== status && selectedTasks.delete(task.dataset.id)) {
+      function setTaskStatus(task, status, { restoring = false } = {}) {
+        if (!restoring && (status === 'done' || task.dataset.status !== status) && selectedTasks.delete(task.dataset.id)) {
           task.querySelector('.task-selection:not(.patch-tag) input').checked = false;
         }
         task.dataset.status = status;
@@ -671,7 +1129,8 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
       }
 
       function dependenciesOf(id) {
-        return state.dependencies[id] || [];
+        const dependencies = state.dependencies[id] ?? defaultDependencies.get(id) ?? [];
+        return dependencies.filter(dependency => tasks.some(task => task.dataset.id === dependency));
       }
 
       function dependsOn(id, targetId, visited = new Set()) {
@@ -728,20 +1187,93 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
         });
       }
 
-      async function taskImageRequest(mode, request) {
-        imageDatabase ??= new Promise((resolve, reject) => {
+      async function checklistDbRequest(mode, request) {
+        checklistDatabase ??= new Promise((resolve, reject) => {
           const open = indexedDB.open(`${STORAGE_KEY}-images:${location.pathname}`, 1);
           open.onupgradeneeded = () => open.result.createObjectStore('images');
           open.onsuccess = () => resolve(open.result);
           open.onerror = () => reject(open.error);
         });
-        const database = await imageDatabase;
+        const database = await checklistDatabase;
         return new Promise((resolve, reject) => {
           const transaction = database.transaction('images', mode);
           const operation = request(transaction.objectStore('images'));
           transaction.oncomplete = () => resolve(operation.result);
           transaction.onabort = () => reject(transaction.error);
         });
+      }
+
+      function applySourceStatuses(html) {
+        const source = document.createElement('template');
+        source.innerHTML = html;
+        let changed = false;
+        for (const item of source.content.querySelectorAll('.task[data-id]')) {
+          const id = item.dataset.id;
+          const status = item.dataset.defaultStatus || 'pending';
+          if (!sourceStatuses.has(id) || !validStatuses.has(status) || sourceStatuses.get(id) === status) continue;
+          sourceStatuses.set(id, status);
+          const task = tasks.find(task => task.dataset.id === id);
+          setTaskStatus(task, status);
+          changed = true;
+        }
+        if (changed) updateProgress();
+      }
+
+      async function setupLocalStatusSync() {
+        if (location.protocol !== 'file:' || typeof window.showOpenFilePicker !== 'function') return;
+        const button = document.getElementById('watch-checklist');
+        const fileName = decodeURIComponent(location.pathname.split('/').at(-1));
+        // Chave reservada no banco existente, fora dos IDs usados por anexos.
+        const setting = 'settings:checklist-source';
+        button.hidden = false;
+
+        function watch(handle) {
+          let fileVersion;
+          button.hidden = true;
+          async function refresh() {
+            try {
+              const file = await handle.getFile();
+              const version = `${file.lastModified}:${file.size}`;
+              if (version !== fileVersion) {
+                applySourceStatuses(await file.text());
+                fileVersion = version;
+              }
+              window.setTimeout(refresh, 1500);
+            } catch {
+              button.hidden = false;
+              showCopyStatus('Selecione o checklist novamente para retomar a atualização.');
+            }
+          }
+          void refresh();
+        }
+
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const [handle] = await window.showOpenFilePicker({
+              types: [{ description: 'Checklist HTML', accept: { 'text/html': ['.html'] } }],
+              excludeAcceptAllOption: true
+            });
+            if (handle.name !== fileName) {
+              showCopyStatus(`Selecione o arquivo ${fileName}.`);
+              return;
+            }
+            watch(handle);
+            showCopyStatus('Atualização automática ativada.');
+            await checklistDbRequest('readwrite', store => store.put(handle, setting)).catch(() => {});
+          } catch (error) {
+            if (error.name !== 'AbortError') showCopyStatus('Não foi possível vincular o checklist.');
+          } finally {
+            button.disabled = false;
+          }
+        });
+
+        try {
+          const handle = await checklistDbRequest('readonly', store => store.get(setting));
+          if (handle && await handle.queryPermission() === 'granted' && !button.disabled && !button.hidden) watch(handle);
+        } catch {
+          // A seleção manual continua disponível quando o navegador bloqueia o IndexedDB.
+        }
       }
 
       function setupTaskImage(task) {
@@ -794,7 +1326,7 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
           attach.disabled = paste.disabled = remove.disabled = true;
           feedback.textContent = '';
           try {
-            await taskImageRequest('readwrite', store => file ? store.put(file, key) : store.delete(key));
+            await checklistDbRequest('readwrite', store => file ? store.put(file, key) : store.delete(key));
             showImage(file);
           } catch {
             feedback.textContent = 'Não foi possível salvar a alteração da imagem.';
@@ -844,7 +1376,7 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
           updateImage(image);
         });
         remove.addEventListener('click', () => updateImage(null));
-        taskImageRequest('readonly', store => store.get(key)).then(file => {
+        checklistDbRequest('readonly', store => store.get(key)).then(file => {
           showImage(file);
           attach.disabled = paste.disabled = false;
         }).catch(() => {
@@ -921,6 +1453,10 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
 
       function setupTaskControls(task) {
         task.id = `task-${task.dataset.id}`;
+        const statusInstruction = document.createElement('p');
+        statusInstruction.className = 'task-status-instruction';
+        statusInstruction.textContent = TASK_STATUS_INSTRUCTION;
+        task.querySelector('.task-desc').after(statusInstruction);
         const dependencies = document.createElement('div');
         dependencies.className = 'task-dependencies';
         task.querySelector('.task-main').append(dependencies);
@@ -1013,7 +1549,7 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
         controls.append(statusSelect, patchLabel, dependencyButton, copy, selectionLabel);
         const taskId = meta.querySelector('.task-id');
         meta.insertBefore(controls, taskId);
-        setTaskStatus(task, status);
+        setTaskStatus(task, status, { restoring: true });
       }
 
       function updateProgress() {
@@ -1067,6 +1603,7 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
         const lines = [...task.querySelectorAll('.task-title, .task-desc')]
           .map(element => (task.hidden ? state.content[element.dataset.editKey] ?? element.innerText : element.innerText).trim())
           .filter(Boolean);
+        lines.push(TASK_STATUS_INSTRUCTION);
         const attachment = state.textAttachments[task.dataset.id];
         if (attachment) lines.push(`Anexo: ${attachment.path || attachment.filename}`);
         const projectFile = task.querySelector('.task-file-attachment');
@@ -1175,6 +1712,16 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
       renderDependencies();
       updateSectionCounts();
 
+      document.querySelectorAll('.lot-links a').forEach(link => {
+        link.addEventListener('click', () => {
+          if (document.getElementById(link.hash.slice(1)).hidden) {
+            selectFilter('all');
+            applyFilter();
+            saveState();
+          }
+        });
+      });
+
       document.getElementById('new-task').addEventListener('click', () => {
         newTaskForm.reset();
         newTaskForm.elements.section.replaceChildren(...sections.map(section =>
@@ -1244,6 +1791,7 @@ Stack e arquivos: TypeScript, Canvas 2D e interface HTML/CSS. Usar src/app/GameA
         updateProgress();
       });
       updateProgress();
+      void setupLocalStatusSync();
     })();
   </script>
 </body>

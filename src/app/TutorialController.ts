@@ -61,13 +61,12 @@ export class TutorialController {
 
   finishPickup(state: GameState, time: number): boolean {
     if (state.tutorialStep !== 'collect' || this.state !== state || !this.pickup || time - this.pickup.time < .55) return false;
-    const build = state.builds.sawmill;
-    state.tutorialStep = build?.built || (build?.paid?.wood ?? 0) > 0 ? 'done' : 'deposit';
+    state.tutorialStep = state.builds.sawmill?.built ? 'done' : 'deposit';
     return true;
   }
 
   recordDeposit(state: GameState, blueprint: string): void {
-    if (state.tutorialStep === 'deposit' && blueprint === SAWMILL.id) state.tutorialStep = 'done';
+    if (blueprint === SAWMILL.id && state.builds.sawmill.built) state.tutorialStep = 'done';
   }
 
   getCue(
@@ -93,7 +92,7 @@ export class TutorialController {
           return { action: 'pickup', x: this.pickup.drop.x, y: this.pickup.drop.y, lift: 12 };
         }
         if (player.backpack.length >= maxBackpack) {
-          return { action: 'unload', ...WAREHOUSE_POSITION, lift: 48 };
+          return { action: 'unload', ...WAREHOUSE_POSITION, lift: 77 };
         }
         const drop = nearest(player, drops, item => isStarterResource(item.resource));
         return drop ? { action: 'pickup', x: drop.x, y: drop.y, lift: drop.z + 16 }
@@ -102,7 +101,7 @@ export class TutorialController {
       case 'deposit': {
         if (this.inventory.getTotalResource(state, player, 'wood') === 0) {
           if (player.backpack.length >= maxBackpack) {
-            return { action: 'unload', ...WAREHOUSE_POSITION, lift: 48 };
+            return { action: 'unload', ...WAREHOUSE_POSITION, lift: 77 };
           }
           const drop = nearest(player, drops, item => item.resource === 'wood');
           return drop ? { action: 'pickup', x: drop.x, y: drop.y, lift: drop.z + 16 }

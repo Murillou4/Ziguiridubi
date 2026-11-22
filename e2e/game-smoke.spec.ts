@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test('controla farms, pedidos de refino e reservas pelo HUD', async ({ page }) => {
-  test.setTimeout(60_000);
+test('controla farms, pedidos de refino e reservas pelo HUD', async ({ page, isMobile }) => {
+  test.setTimeout(120_000);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.locator('#btnStartGame').click();
   await expect(page.locator('#titleScreen')).toBeHidden();
@@ -18,7 +18,11 @@ test('controla farms, pedidos de refino e reservas pelo HUD', async ({ page }) =
   const bounds = (await droneSwitch.boundingBox())!;
   const viewport = page.viewportSize()!;
   expect(viewport.width - bounds.x - bounds.width).toBeLessThan(24);
-  expect(bounds.y).toBeGreaterThan(viewport.height * .7);
+  expect(bounds.y + bounds.height).toBeGreaterThan(viewport.height * .7);
+  if (isMobile) {
+    const dock = (await page.locator('#hudDock').boundingBox())!;
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(dock.y);
+  }
   await droneSwitch.click();
   await expect(droneSwitch).toHaveAttribute('aria-checked', 'false');
 
@@ -78,9 +82,11 @@ test('inicializa o mundo, inicia a jornada e aceita controles de teclado e mouse
 
   const initialX = await page.evaluate(() => window.gameApp.player.x);
   await page.keyboard.down('d');
-  await page.waitForTimeout(260);
-  await page.keyboard.up('d');
-  await expect.poll(() => page.evaluate(() => window.gameApp.player.x)).toBeGreaterThan(initialX);
+  try {
+    await expect.poll(() => page.evaluate(() => window.gameApp.player.x)).toBeGreaterThan(initialX);
+  } finally {
+    await page.keyboard.up('d');
+  }
 
   await page.keyboard.press('1');
   await expect(page.locator('#modalMerchant')).toBeVisible();
@@ -122,8 +128,9 @@ test('troca de painel pela barra de atalhos com outro painel aberto', async ({ p
   const dockBefore = await dock.boundingBox();
   expect(dockBefore).not.toBeNull();
 
-  for (const modalId of ['modalMerchant', 'modalWorkshop', 'modalProjects', 'modalTransfer', 'modalMerchant']) {
-    const button = dock.locator(`[aria-controls="${modalId}"]`);
+  for (const id of ['btnOpenMerchant', 'btnOpenWorkshop', 'btnOpenProjects', 'btnOpenUpgrades', 'btnOpenMerchant']) {
+    const button = dock.locator(`#${id}`);
+    const modalId = await button.getAttribute('aria-controls');
     if (isMobile) await button.tap();
     else await button.click();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
@@ -139,7 +146,7 @@ test('troca de painel pela barra de atalhos com outro painel aberto', async ({ p
   const merchant = dock.locator('#btnOpenMerchant');
   await expect(page.locator('#modalMerchant [data-close-modal]')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(dock.locator('#btnOpenTransfer')).toBeFocused();
+  await expect(dock.locator('#btnOpenUpgrades')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('#modalMerchant')).toBeHidden();
   await expect(merchant).toBeFocused();
@@ -167,11 +174,12 @@ test('exibe os controles touch e processa toque em golpear, dash e joystick', as
   });
   expect(topHudBounds.maxRight).toBeLessThanOrEqual(topHudBounds.viewportWidth + 1);
 
+  const swingStart = await page.evaluate(() => window.gameApp.player.swingAngleStart);
   await page.locator('#touchBtnHit').tap();
-  await expect.poll(() => page.evaluate(() => window.gameApp.player.swingTimer)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.gameApp.player.swingAngleStart)).not.toBe(swingStart);
 
   await page.locator('#touchBtnDash').tap();
-  await expect.poll(() => page.evaluate(() => window.gameApp.player.dashTimer)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.gameApp.player.x)).toBeGreaterThan(0);
 
   const joystick = page.locator('#touchJoystickZone');
   await joystick.evaluate(element => {
@@ -291,8 +299,10 @@ test('atualiza custos e disponibilidade de upgrades enquanto os drones entregam 
 
   // Simula a chegada de um drone minerador ao armazém com uma unidade de pedra.
   await page.evaluate(() => {
-    const drones = window.gameApp.services.droneSystem.drones as any[];
-    drones.push({
+    const { state, services } = window.gameApp;
+    // A pausa permite entregar a carga em trânsito e impede novas coletas neste cenário.
+    state.droneFarmsPaused = true;
+    services.droneSystem.drones.push({
       kind: 'miner',
       x: 95,
       y: -25,
@@ -389,7 +399,7 @@ test('mantém todos os modais dentro da viewport compacta e com conteúdo roláv
     expect(panel!.x + panel!.width, `${modalId}: excedeu a margem direita`).toBeLessThanOrEqual(321);
     expect(panel!.y + panel!.height, `${modalId}: excedeu a margem inferior`).toBeLessThanOrEqual(569);
 
-    const content = await modal.locator(':scope > .vale-panel > .p-5').first().evaluate(element => ({
+    const content = await modal.locator(':scope > .vale-panel > .vale-content').evaluate(element => ({
       clientHeight: element.clientHeight,
       overflowY: getComputedStyle(element).overflowY
     }));

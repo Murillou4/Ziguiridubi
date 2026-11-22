@@ -87,6 +87,13 @@ export class SoundEffects {
     }
   }
 
+  playCombat(ctx: AudioContext, dest: AudioNode, kind: 'hit' | 'hurt'): void {
+    const hurt = kind === 'hurt';
+    const now = ctx.currentTime;
+    this.playImpactTone(ctx, dest, hurt ? 112 : 235, now, 0.12, 0.18);
+    this.playImpactTone(ctx, dest, hurt ? 76 : 512, now + 0.025, 0.15, 0.09);
+  }
+
   private playImpactTone(
     ctx: AudioContext, dest: AudioNode, frequency: number, start: number, duration: number, volume: number
   ): void {

@@ -4,6 +4,11 @@
 
 import type { PlayerAppearance } from './PlayerAppearance.ts';
 import type { TutorialStep } from './Tutorial.ts';
+import type { MerchantProgress } from './Merchant.ts';
+import type { WatchedMachine } from '../config/defense.ts';
+import type { DefenseProgress } from './Defense.ts';
+import type { CombatProgress } from './Combat.ts';
+import type { EnemyKind } from '../config/combat.ts';
 
 export type ResourceId =
   | 'wood'
@@ -14,6 +19,10 @@ export type ResourceId =
   | 'gears'
   | 'steamCore'
   | 'etherCryst'
+  | 'skyOre'
+  | 'etherFiber'
+  | 'skySteel'
+  | 'etherThread'
   | 'relic'
   | 'blueprints'
   | 'coins';
@@ -27,7 +36,7 @@ export interface ResourceDef {
   tier: number;
 }
 
-export type UpgradeCategory = 'tools' | 'capacity' | 'efficiency' | 'automation' | 'special';
+export type UpgradeCategory = 'tools' | 'capacity' | 'efficiency' | 'automation' | 'special' | 'legendary';
 
 export interface UpgradeCategoryDef {
   id: UpgradeCategory;
@@ -36,6 +45,8 @@ export interface UpgradeCategoryDef {
 }
 
 export type CostMap = Partial<Record<ResourceId, number>>;
+export type ResearchId = 'materialRecovery' | 'droneNavigation' | 'celestialCartography' | 'combatTraining' | 'fieldMedicine' | 'weatherproofing' | 'steamDefense' | 'fieldMaintenance';
+export type EndgameObjectiveId = 'observatory' | 'dockGarden' | 'signalRelay';
 
 export interface UpgradeDef {
   id: string;
@@ -45,6 +56,7 @@ export interface UpgradeDef {
   maxLevel: number;
   costs: CostMap[];
   requiresBuild?: string | readonly string[];
+  requiresUpgrade?: string;
   effectText: (lvl: number) => string;
 }
 
@@ -62,9 +74,13 @@ export interface AirshipRoute {
   id: string;
   name: string;
   duration: number; // segundos base
+  minPhase?: number;
+  minReputation?: number;
   desc: string;
   cost: CostMap;
+  researchedCost?: { research: ResearchId; overrides: CostMap };
   rewards: CostMap;
+  risky?: { failure: number; bonus: CostMap };
 }
 
 export interface PhaseInfo {
@@ -99,7 +115,7 @@ export interface BlueprintDef {
   onComplete?: () => void;
 }
 
-export type NodeType = 'tree' | 'rock' | 'iron' | 'ether';
+export type NodeType = 'tree' | 'rock' | 'iron' | 'ether' | 'skyOre' | 'etherFiber';
 
 export interface ResourceNode {
   id: string;
@@ -124,6 +140,7 @@ export interface ResourceNode {
 
 export interface DropItem {
   seed?: number;
+  recoverable?: boolean;
   resource: ResourceId;
   x: number;
   y: number;
@@ -135,10 +152,35 @@ export interface DropItem {
 }
 
 export type DroneKind = 'lumber' | 'miner' | 'iron' | 'crystal';
+export type DroneModuleId = 'cargo' | 'speed' | 'magnet';
+export type DroneMode = 'standard' | 'express' | 'distributed';
+export type DroneSurveyId = 'dock' | 'hill' | 'crystal';
+export type DroneSupport = 'sentinel' | 'repair' | 'shield';
+export type DroneTechnology = 1 | 2 | 3;
+
+export interface DroneLoadout {
+  owned: DroneModuleId[];
+  equipped: DroneModuleId[];
+  mode: DroneMode;
+  support?: DroneSupport;
+}
+
+export interface DroneFleetState {
+  technology: DroneTechnology;
+  categories: Record<DroneKind, DroneLoadout>;
+  explorer: {
+    owned: boolean;
+    active: DroneSurveyId | null;
+    elapsed: number;
+    discoveries: Partial<Record<DroneSurveyId, 'found' | 'claimed'>>;
+  };
+}
+
 export type DroneState = 'seek' | 'move' | 'harvest' | 'return';
 
 export interface DroneEntity {
   kind: DroneKind;
+  slot?: number;
   x: number;
   y: number;
   state: DroneState;
@@ -146,12 +188,17 @@ export interface DroneEntity {
   cargo: ResourceId[];
   workTimer: number;
   bobPhase: number;
+  disabledFor?: number;
 }
 
 export interface Contract {
   id: string;
   title: string;
   req: CostMap;
+  hunt?: { kind: EnemyKind; required: number; baseline: number };
+  defense?: { structure: WatchedMachine; baseline: number; invasion?: boolean };
+  exploration?: { site: string; baseline: number };
+  expedition?: { route: string; baseline: number };
   coins: number;
   blueprints: number;
 }
@@ -160,6 +207,7 @@ export interface MachineState {
   progress: number;
   paused?: boolean;
   batchRemaining?: number;
+  disabledFor?: number;
 }
 
 export interface BuildProgress {
@@ -167,11 +215,19 @@ export interface BuildProgress {
   paid: CostMap;
 }
 
+export interface RiskyFlight {
+  hazard: 'storm' | 'flock';
+  failed: boolean;
+  escorted: boolean;
+  cargo: CostMap;
+}
+
 export interface AirshipState {
   activeRouteId: string | null;
   elapsed: number;
   duration: number;
   completed: boolean;
+  risky?: RiskyFlight;
 }
 
 export interface GameStats {
@@ -182,14 +238,26 @@ export interface GameStats {
 
 export interface GameState {
   phase: number;
+  worldSeed?: number;
+  worldLayout: 1 | 2 | 3 | 4;
+  cycle: number;
   tutorialStep?: TutorialStep;
   storage: Record<ResourceId, number>;
   upgrades: Record<string, number>;
+  research: Record<ResearchId, boolean>;
+  combat: CombatProgress;
+  defense: DefenseProgress;
+  merchant: MerchantProgress;
+  endgame: {
+    progress: Record<EndgameObjectiveId, number>;
+    tracked: EndgameObjectiveId | null;
+  };
   specialization: SpecializationId | null;
   builds: Record<string, BuildProgress>;
   trackedBuildId: string | null;
   machines: Record<string, MachineState>;
   droneFarmsPaused: boolean;
+  droneFleet: DroneFleetState;
   surplusReserves: CostMap;
   airship: AirshipState;
   contracts: Contract[];
@@ -203,7 +271,7 @@ export interface PlayerState {
   vy: number;
   facing: number;
   tilt: number;
-  walkCycle: number;
+  walkDistance: number;
   swingTimer: number;
   heldTool: 'axe' | 'pickaxe';
   swingDuration: number;
@@ -217,7 +285,7 @@ export interface PlayerState {
   invulnTimer: number;
   backpack: ResourceId[];
   appearance?: PlayerAppearance;
-  moveTarget: { x: number; y: number; autoHitNode?: ResourceNode } | null;
+  moveTarget: { x: number; y: number; range?: number; autoHitNode?: ResourceNode } | null;
   /** Recurso atingido no golpe atual; usado somente pelo indicador visual. */
   attackTarget?: ResourceNode | null;
 }
@@ -230,6 +298,7 @@ export interface DerivedStats {
   swingArc: number;
   sweetSpotWindow: number;
   critMult: number;
+  gatheringDepletionBonus: number;
   magnetRadius: number;
   moveSpeed: number;
   dashCooldown: number;

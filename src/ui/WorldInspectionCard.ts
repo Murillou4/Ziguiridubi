@@ -105,8 +105,8 @@ export class WorldInspectionCard {
         btnEl.className =
           'mt-3 w-full py-2 px-3 rounded-xl ui-fill-honey ui-hover-honey ui-ink font-bold text-xs shadow transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5';
         btnTextEl.textContent = tutorialDeposit
-          ? `${inputMode === 'mouse' ? '' : '[E] '}Depositar madeira`
-          : '[E] Construir / Depositar Recursos';
+          ? `${inputMode === 'keyboard' ? '[E] ' : ''}Depositar madeira`
+          : `${inputMode === 'keyboard' ? '[E] ' : ''}Depositar materiais`;
       } else {
         btnEl.disabled = true;
         btnEl.className =

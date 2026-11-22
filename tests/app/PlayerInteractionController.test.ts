@@ -28,6 +28,7 @@ it('prioriza o recurso clicado e limita o golpe direcionado ao mesmo tipo', () =
     getIsPlaying: () => true,
     isModalOpen: () => false,
     playerSystem: new PlayerSystem(),
+    combatSystem: { pickAt: vi.fn(), swing: vi.fn() },
     gatheringSystem: new GatheringSystem(new EventBus()),
     worldSystem
   } as unknown as GameRuntimeContext);

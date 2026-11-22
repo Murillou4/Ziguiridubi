@@ -1,8 +1,8 @@
 /**
  * player-sprite.ts
  * ----------------------------------------------------------------------------
- * Personagem principal (explorador-coletor com ferramenta) desenhado 100% por código
- * com a API Canvas 2D. Sem dependências, sem imagens, sem sprite sheet.
+ * O explorador padrão usa um atlas ilustrado com corpo e braço separados.
+ * As outras aparências usam as peças desenhadas pelo Canvas 2D.
  *
  * - Visão 3/4 (oblíqua): "down" (frente), "up" (costas), "right" (lado).
  *   "left" é o "right" espelhado com ctx.scale(-1, 1).
@@ -20,6 +20,8 @@
 import type { ResourceId } from '../domain/types.ts';
 import { DEFAULT_PLAYER_OUTFITS, type PlayerAppearance, type PlayerOutfit } from '../domain/PlayerAppearance.ts';
 import { drawResourceIcon } from './world-drops.ts';
+import { drawRaisedLanternArm, type PlayerLanternLight } from './player-lantern.ts';
+import { drawExplorerWalk, explorerStridePhase, type ExplorerStride, type ExplorerView } from './explorer-walk.ts';
 
 export type Facing = "down" | "up" | "left" | "right";
 
@@ -28,9 +30,11 @@ export interface PlayerPose {
   /** Relógio contínuo do jogo, em segundos. */
   time: number;
   moving?: boolean;
+  stride?: ExplorerStride;
   /** Progresso do golpe da ferramenta: 0 = sem golpe; (0, 1] = golpe em andamento. */
   swing?: number;
   tool?: 'axe' | 'pickaxe';
+  lantern?: boolean;
   toolLevel?: number;
   appearance?: PlayerAppearance;
   packFill?: number;
@@ -44,6 +48,24 @@ export interface DrawOptions {
 }
 
 type Ctx = CanvasRenderingContext2D;
+
+const explorerAtlas = typeof Image === 'undefined' ? undefined : new Image();
+if (explorerAtlas) {
+  explorerAtlas.src = new URL('./assets/valley-explorer.webp', import.meta.url).href;
+}
+
+const OUTFIT_SLOTS = Object.keys(DEFAULT_PLAYER_OUTFITS.male) as (keyof PlayerOutfit)[];
+const BODY_HEIGHT = 44;
+const EXPLORER = {
+  down: { x: 85, y: 24, width: 175, bottom: 296, center: 173, shoulderX: 135, shoulderY: 166, waistY: 232 },
+  up: { x: 380, y: 24, width: 175, bottom: 296, center: 466, shoulderX: 498, shoulderY: 166, waistY: 233 },
+  right: { x: 91, y: 342, width: 167, bottom: 617, center: 172, shoulderX: 163, shoulderY: 484, waistY: 548 }
+} as const;
+
+const EXPLORER_ARM = {
+  x: 436, y: 403, width: 58, height: 156,
+  shoulderX: 464, shoulderY: 422, gripY: 543, cuffY: 514
+};
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -175,6 +197,8 @@ const A = {
   ga: 0, // ângulo do cabo (rad)
   bs: 1, // escala da lâmina (perspectiva: encurta quando aponta pra câmera)
   effort: false,
+  lanternIntensity: 0,
+  lanternLight: undefined as PlayerLanternLight | undefined,
   blink: false,
   pack: 0,
   mug: 0,
@@ -249,6 +273,10 @@ function animate(pose: PlayerPose): void {
   sw = sw < 0 ? 0 : sw > 1 ? 1 : sw;
   A.moving = moving;
   A.sw = sw;
+  A.lanternIntensity = pose.lantern && sw === 0
+    ? .94 + .04 * Math.sin(t * 5.4) + .02 * Math.sin(t * 8.3)
+    : 0;
+  A.lanternLight = undefined;
   A.p = t * TAU * 1.9; // ~1,9 ciclos (3,8 passos) por segundo
 
   if (moving) {
@@ -261,12 +289,12 @@ function animate(pose: PlayerPose): void {
     A.hair = 0.5 * Math.sin(2 * A.p - 0.6);
   } else {
     A.bob = (0.5 + 0.5 * Math.sin(t * Math.PI)) * 0.9; // respiração de ~2s
-    A.pack = 0.015 * Math.sin(t * Math.PI - 0.6);
-    A.mug = 0.06 * Math.sin(t * 2.4);
-    A.pouch = 0.035 * Math.sin(t * 2.1);
-    A.rib1 = 0.16 * Math.sin(t * 2.6);
-    A.rib2 = 0.16 * Math.sin(t * 2.6 - 0.9);
-    A.hair = 0.2 * Math.sin(t * 2.0);
+    A.pack = 0;
+    A.mug = 0;
+    A.pouch = 0;
+    A.rib1 = 0;
+    A.rib2 = 0;
+    A.hair = 0;
   }
   A.oy = -A.bob;
   A.ox = 0;
@@ -601,16 +629,47 @@ function drawTrail(c: Ctx, kf: readonly number[], sx: number, sy: number, mir: b
   c.restore();
 }
 
+function lanternArm(c: Ctx, x: number, y: number, view: ExplorerView, illustrated: boolean, verticalScale = 1): void {
+  const sway = A.moving ? Math.sin(A.p) * .12 : 0;
+  A.lanternLight = drawRaisedLanternArm(c, x, y, view, sway, A.lanternIntensity,
+    verticalScale, illustrated ? undefined : top.sleeve.base);
+}
+
 /** Braço que segura a ferramenta, com o rastro do golpe. */
-function toolArm(c: Ctx, kf: readonly number[], sx: number, sy: number, mir: boolean, fm: number, handDy: number): void {
+function toolArm(
+  c: Ctx, kf: readonly number[], sx: number, sy: number, mir: boolean, fm: number, handDy: number,
+  atlas?: HTMLImageElement, verticalScale = 1
+): void {
+  if (A.lanternIntensity > 0) {
+    lanternArm(c, sx, sy, mir ? 'up' : fm < 0 ? 'down' : 'right', !!atlas, verticalScale);
+    return;
+  }
+
   const s = A.sw;
   solveSwing(kf, s, mir);
   if (s > 0.3 && s < 0.64) drawTrail(c, kf, sx, sy, mir, fm);
   const hx = sx + ARM_L * Math.cos(A.th);
   const hy = sy + ARM_L * Math.sin(A.th) + (s === 0 ? handDy : 0);
-  armTubes(c, sx, sy, hx, hy, false);
+  if (atlas) drawIllustratedArm(c, atlas, sx, sy, hx, hy, false);
+  else armTubes(c, sx, sy, hx, hy, false);
   drawTool(c, hx, hy, fm);
-  glove(c, hx, hy, false);
+  if (atlas) drawIllustratedArm(c, atlas, sx, sy, hx, hy, true);
+  else glove(c, hx, hy, false);
+}
+
+function drawIllustratedArm(
+  c: Ctx, atlas: HTMLImageElement, sx: number, sy: number, hx: number, hy: number, handOnly: boolean
+): void {
+  const arm = EXPLORER_ARM;
+  const top = handOnly ? arm.cuffY : arm.y;
+  const height = arm.y + arm.height - top;
+  const length = Math.hypot(hx - sx, hy - sy);
+  c.save();
+  c.translate(sx, sy);
+  c.rotate(Math.atan2(hy - sy, hx - sx) - Math.PI / 2);
+  c.scale(.098, length / (arm.gripY - arm.shoulderY));
+  c.drawImage(atlas, arm.x, top, arm.width, height, arm.x - arm.shoulderX, top - arm.shoulderY, arm.width, height);
+  c.restore();
 }
 
 // ============================================================================
@@ -1150,6 +1209,7 @@ function drawBack(c: Ctx): void {
   legFront(c, 1, A.p + Math.PI, true);
   c.save();
   c.translate(A.ox, A.oy);
+  if (A.lanternIntensity > 0) lanternArm(c, 8.5, -19.2, 'up', false);
   // braço livre (esquerdo do personagem = esquerda da tela), atrás da mochila
   const fdy = A.moving ? -1.5 * Math.sin(A.p + Math.PI) : 0;
   armTubes(c, -7.6, -19.2, -9.0, -10.9 + fdy, false);
@@ -1159,7 +1219,7 @@ function drawBack(c: Ctx): void {
   packBack(c);
   drawBraid(c, 'back');
   drawHeadwear(c, 1);
-  toolArm(c, KF_FRONT, 7.6, -19.2, true, 1, A.moving ? -1.5 * Math.sin(A.p) : 0);
+  if (A.lanternIntensity === 0) toolArm(c, KF_FRONT, 7.6, -19.2, true, 1, A.moving ? -1.5 * Math.sin(A.p) : 0);
   c.restore();
 }
 
@@ -1243,6 +1303,78 @@ function drawSide(c: Ctx): void {
   c.restore();
 }
 
+function drawIllustratedExplorer(c: Ctx, atlas: HTMLImageElement, pose: PlayerPose): void {
+  const { facing, stride } = pose;
+  const view: ExplorerView = facing === 'left' ? 'right' : facing;
+  const frame = EXPLORER[view];
+  const side = view === 'right';
+  const rear = view === 'up';
+  const lanternBehind = rear && A.lanternIntensity > 0;
+  const scale = BODY_HEIGHT / (frame.bottom - frame.y);
+  const sx = (frame.shoulderX - frame.center) * scale;
+  const sy = (frame.shoulderY - frame.bottom) * scale;
+  const walking = stride && A.moving && drawExplorerWalk(c, view, stride);
+  const breathing = !A.moving && A.sw === 0;
+  let bodyY = A.oy;
+  let breathingScale = 1;
+  if (stride && walking) {
+    const phase = explorerStridePhase(stride.distance);
+    A.p = phase;
+    bodyY = stride.dashing ? -.75 : -.45 * (1 - Math.cos(phase * 2)) * Math.min(1, stride.speed / 70);
+  }
+
+  c.save();
+  if (breathing) {
+    // Pernas e botas preservam a pose original. O tronco respira a partir da cintura.
+    const lowerHeight = frame.bottom - frame.waistY;
+    const waistY = -lowerHeight * scale;
+    c.drawImage(atlas, frame.x, frame.waistY, frame.width, lowerHeight,
+      (frame.x - frame.center) * scale, waistY, frame.width * scale, lowerHeight * scale);
+    breathingScale = 1 + A.bob * .7 / (BODY_HEIGHT + waistY);
+    c.translate(0, waistY);
+    c.scale(1, breathingScale);
+    c.translate(0, -waistY);
+  } else {
+    c.translate(A.ox, bodyY);
+  }
+  if (lanternBehind) lanternArm(c, sx + 1.1, sy, 'up', true, breathingScale);
+  if (view === 'down' && packOpen > .03) packFront(c);
+  c.save();
+  c.scale(scale, scale);
+  c.translate(-frame.center, -frame.bottom);
+  if (walking) {
+    // O cinto cobre a cintura da pose de caminhada. A mão e a bolsa ficam na frente.
+    c.beginPath();
+    c.rect(frame.x, frame.y, frame.width, frame.waistY - frame.y);
+    if (view === 'down') {
+      c.roundRect(185, 228, 23, 17, 4);
+      c.moveTo(235, 233);
+      c.ellipse(219, 233, 16, 16, 0, 0, TAU);
+    } else if (rear) {
+      c.moveTo(428, 233);
+      c.ellipse(413, 233, 15, 15, 0, 0, TAU);
+    }
+    c.clip();
+  }
+  const height = (breathing ? frame.waistY : frame.bottom) - frame.y;
+  c.drawImage(atlas, frame.x, frame.y, frame.width, height, frame.x, frame.y, frame.width, height);
+  c.restore();
+
+  if (rear) {
+    if (packOpen > .03) packCompartment(c, -4.6, -19.8, 9.7, 8.4);
+    drawPackAccessory(c, -5.1, -16.1, false);
+  } else if (side) {
+    if (packOpen > .03) packCompartment(c, -10.1, -20.4, 6.2, 9.0);
+    drawPackAccessory(c, -10.2, -16.2, true);
+  }
+  if (!lanternBehind) {
+    toolArm(c, side ? KF_SIDE : KF_FRONT, sx, sy, rear, view === 'down' ? -1 : 1,
+      stride && walking && !stride.dashing && !side ? Math.sin(A.p) * 1.2 * Math.min(1, stride.speed / 70) : 0,
+      atlas, breathingScale);
+  }
+  c.restore();
+}
+
 // ============================================================================
 // API pública
 // ============================================================================
@@ -1251,7 +1383,8 @@ function drawShadow(c: Ctx, f: Facing): void {
   const cx = f === "right" ? -0.2 : f === "left" ? 2.4 : 1.0;
   c.fillStyle = "rgba(20,32,12,0.30)";
   c.beginPath();
-  c.ellipse(cx, 0.8, (side ? 11.5 : 10.5) - A.bob * 0.4, 3.7, 0, 0, TAU);
+  const movementBob = A.moving ? A.bob : 0;
+  c.ellipse(cx, 0.8, (side ? 11.5 : 10.5) - movementBob * 0.4, 3.7, 0, 0, TAU);
   c.fill();
 }
 
@@ -1259,7 +1392,7 @@ function drawShadow(c: Ctx, f: Facing): void {
  * Desenha o personagem.
  * (x, y) = ponto dos pés, no centro do contato com o chão.
  */
-export function drawPlayer(ctx: Ctx, x: number, y: number, pose: PlayerPose, opts?: DrawOptions): void {
+export function drawPlayer(ctx: Ctx, x: number, y: number, pose: PlayerPose, opts?: DrawOptions): PlayerLanternLight | undefined {
   const scale = opts !== undefined && opts.scale !== undefined ? opts.scale : 1;
   const shadow = opts !== undefined && opts.shadow !== undefined ? opts.shadow : true;
   setAppearance(pose.appearance);
@@ -1283,10 +1416,15 @@ export function drawPlayer(ctx: Ctx, x: number, y: number, pose: PlayerPose, opt
   if (pose.facing === "left") ctx.scale(-1, 1);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  if (pose.facing === "down") drawFront(ctx);
+  const defaultExplorer = pose.appearance?.variant !== 'female'
+    && OUTFIT_SLOTS.every(slot => outfit[slot] === DEFAULT_PLAYER_OUTFITS.male[slot]);
+  if (defaultExplorer && explorerAtlas?.complete && explorerAtlas.naturalWidth) {
+    drawIllustratedExplorer(ctx, explorerAtlas, pose);
+  } else if (pose.facing === "down") drawFront(ctx);
   else if (pose.facing === "up") drawBack(ctx);
   else drawSide(ctx);
   ctx.restore();
+  return A.lanternLight;
 }
 
 //

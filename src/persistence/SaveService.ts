@@ -1,7 +1,8 @@
-import { GameState, PlayerState, AudioSettings, SavePayload } from '../domain/types.ts';
+import { GameState, PlayerState, AudioSettings, ResourceId, SavePayload } from '../domain/types.ts';
 import { SaveRepository } from './SaveRepository.ts';
 import { SaveMigrator } from './SaveMigrator.ts';
 import { EventBus } from '../core/EventBus.ts';
+import type { RecoveryItem } from '../domain/Combat.ts';
 import type { CloudSaveSync } from './CloudSaveSync.ts';
 
 export class SaveService {
@@ -9,7 +10,11 @@ export class SaveService {
   private migrator: SaveMigrator;
   private cloud: CloudSaveSync | null = null;
 
-  constructor(private eventBus?: EventBus) {
+  constructor(
+    private eventBus?: EventBus,
+    private getDroneCargo: (state: GameState) => readonly ResourceId[] = () => [],
+    private getRecovery: (state: GameState) => RecoveryItem[] = state => state.combat.recovery
+  ) {
     this.repository = new SaveRepository();
     this.migrator = new SaveMigrator();
   }
@@ -29,13 +34,18 @@ export class SaveService {
     player.backpack.forEach(res => {
       mergedStorage[res] = (mergedStorage[res] || 0) + 1;
     });
+    // Ao restaurar, os drones são recriados sem carga. Guarde a carga em trânsito no snapshot.
+    const droneCargo = this.getDroneCargo(state);
+    for (const resource of droneCargo) mergedStorage[resource] = (mergedStorage[resource] || 0) + 1;
 
     return {
       version: 1,
       timestamp: Date.now(),
       state: {
         ...state,
-        storage: mergedStorage
+        storage: mergedStorage,
+        combat: { ...state.combat, defeats: { ...state.combat.defeats }, recovery: this.getRecovery(state) },
+        stats: { ...state.stats, totalHarvested: state.stats.totalHarvested + droneCargo.length }
       },
       playerPos: { x: player.x, y: player.y },
       audio: { ...audioSettings }

@@ -1,7 +1,8 @@
 import { DerivedStats, GameState, PlayerState } from '../domain/types.ts';
 import { InventorySystem } from './InventorySystem.ts';
 import { EventBus } from '../core/EventBus.ts';
-import { MACHINE_RECIPES, type MachineId } from '../config/machines.ts';
+import { MACHINE_RECIPES, RECLAIMED_GEAR_INPUTS, type MachineId } from '../config/machines.ts';
+import { equipmentEfficiency } from '../domain/Defense.ts';
 import { BLUEPRINTS_DEF } from '../config/buildings.ts';
 
 const machineRecipes = Object.values(MACHINE_RECIPES);
@@ -44,6 +45,11 @@ export class MachineSystem {
     for (const recipe of machineRecipes) {
       const machine = state.machines[recipe.id];
       if (!state.builds[recipe.id]?.built || !machine) continue;
+      if (machine.disabledFor && machine.disabledFor > dt) {
+        machine.disabledFor -= dt;
+        continue;
+      }
+      delete machine.disabledFor;
       const batchRemaining = machine.paused === true ? machine.batchRemaining ?? 0 : null;
       if (batchRemaining === 0) continue;
 
@@ -51,10 +57,12 @@ export class MachineSystem {
       const cx = blueprint.x + blueprint.w / 2;
       const cy = blueprint.y + blueprint.h / 2;
       if (!remote && Math.hypot(player.x - cx, player.y - cy) >= 95) continue;
-      if (!this.inventorySystem.canAfford(state, player, recipe.inputs)) continue;
+      const inputs = recipe.id === 'gearWorkshop' && state.research.materialRecovery
+        ? RECLAIMED_GEAR_INPUTS : recipe.inputs;
+      if (!this.inventorySystem.canAfford(state, player, inputs)) continue;
 
-      machine.progress += recipe.baseRate * stats.stationSpeedMult * dt;
-      if (machine.progress < 1 || !this.inventorySystem.spendCost(state, player, recipe.inputs)) continue;
+      machine.progress += recipe.baseRate * stats.stationSpeedMult * equipmentEfficiency(state, recipe.id) * dt;
+      if (machine.progress < 1 || !this.inventorySystem.spendCost(state, player, inputs)) continue;
 
       machine.progress = 0;
       const bonus = batchRemaining !== 1 && Math.random() < stats.doubleYieldChance;

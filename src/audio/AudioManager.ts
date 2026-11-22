@@ -30,6 +30,9 @@ export class AudioManager {
       this.playHit(data?.mat, data?.isCrit, data?.blocked);
     });
 
+    this.eventBus.on<{ kind: 'hit' | 'hurt' }>('sound:combat', ({ kind }) => {
+      if (this.ctx && this.sfxGain) this.sfx.playCombat(this.ctx, this.sfxGain, kind);
+    });
     this.eventBus.on('sound:swing', () => this.playSwing());
     this.eventBus.on('sound:pickup', () => this.playPickup());
     this.eventBus.on('sound:coins', () => this.playCoins());
@@ -42,7 +45,7 @@ export class AudioManager {
   init(): void {
     if (this.isInitialized) {
       if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume();
+        this.resumeIfNeeded();
       }
       return;
     }
@@ -92,7 +95,7 @@ export class AudioManager {
       this.ambientAudio.update(this.ctx, environment);
     }
     if (this.musicGain) {
-      this.lofiMusic.update(dt, this.settings, isCatchingUp);
+      this.lofiMusic.update(dt, this.settings, isCatchingUp, environment.lighting.daylight);
     }
   }
 

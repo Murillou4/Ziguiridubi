@@ -19,9 +19,25 @@ describe('SaveMigrator', () => {
     expect(payload.timestamp).toBe(123);
     expect(payload.state.storage.wood).toBe(12);
     expect(payload.state.storage.coins).toBe(15);
+    expect(payload.state).not.toHaveProperty('worldSeed');
     expect(payload.state.upgrades.toolPower).toBe(2);
     expect(payload.playerPos).toEqual({ x: 18, y: 27 });
     expect(payload.audio.music).toBe(0.35);
+  });
+
+  it.each([0, 123, 0xffffffff])('preserva a seed válida %s', worldSeed => {
+    const migrator = new SaveMigrator();
+    const payload = migrator.migrateAndNormalize({ storage: {}, worldSeed });
+
+    expect(payload.state.worldSeed).toBe(worldSeed);
+    expect(migrator.migrateAndNormalize(JSON.parse(JSON.stringify(payload))).state.worldSeed).toBe(worldSeed);
+  });
+
+  it.each([null, -1, 0.5, 0x100000000, '123'])('ignora seed inválida %s', worldSeed => {
+    const payload = new SaveMigrator().migrateAndNormalize({ storage: { wood: 12 }, worldSeed });
+
+    expect(payload.state).not.toHaveProperty('worldSeed');
+    expect(payload.state.storage.wood).toBe(12);
   });
 
   it('aceita o formato antigo com o estado na raiz', () => {

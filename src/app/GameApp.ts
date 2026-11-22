@@ -1,15 +1,20 @@
 import { DerivedStats, DropItem, GameState, NodeType, PlayerState, SavePayload } from '../domain/types.ts';
+import { droneEquipmentKey } from '../domain/Defense.ts';
+import { ASCENSION_REWARD, canAscend, getNextCycleSeed, retainedUpgrades } from '../domain/Ascension.ts';
 import { createDefaultState } from '../domain/GameState.ts';
 import { createDefaultPlayer } from '../domain/PlayerState.ts';
 import { getDerivedStats } from '../domain/Stats.ts';
 import { GameClock } from '../core/GameClock.ts';
 import { GameLoop } from '../core/GameLoop.ts';
+import { createWorldSeed } from '../core/Random.ts';
 import { BlueprintConfig } from '../config/buildings.ts';
 import { DRONE_KINDS, DRONE_MODELS } from '../config/drones.ts';
 import { GameAppServices, GameRuntimeContext } from './GameContext.ts';
 import { GameSimulationController } from './GameSimulationController.ts';
 import { PlayerInteractionController } from './PlayerInteractionController.ts';
 import { TutorialController } from './TutorialController.ts';
+import { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
+import { CombatSystem } from '../gameplay/CombatSystem.ts';
 import { AccountFlow } from './AccountFlow.ts';
 import { createDefaultAudioSettings } from '../audio/AudioSettings.ts';
 
@@ -26,6 +31,8 @@ export class GameApp {
   public hoveredBlueprint: BlueprintConfig | null = null;
 
   public readonly services: GameAppServices;
+  public readonly combatSystem: CombatSystem;
+  public readonly stormSystem: StormDefenseSystem;
   public readonly simulation: GameSimulationController;
   public readonly interactions: PlayerInteractionController;
   private readonly tutorial: TutorialController;
@@ -35,11 +42,16 @@ export class GameApp {
     this.state = createDefaultState();
     this.player = createDefaultPlayer();
     this.clock = new GameClock();
+    this.combatSystem = new CombatSystem(services.eventBus, services.worldSystem, services.gatheringSystem, services.droneSystem);
     this.tutorial = new TutorialController(services.inventorySystem, services.buildingSystem);
+
+    this.stormSystem = new StormDefenseSystem(this.combatSystem, services.inventorySystem, services.eventBus);
 
     const context: GameRuntimeContext = {
       ...services,
       clock: this.clock,
+      combatSystem: this.combatSystem,
+      stormSystem: this.stormSystem,
       getState: () => this.state,
       setState: state => { this.state = state; },
       getPlayer: () => this.player,
@@ -77,8 +89,13 @@ export class GameApp {
   }
 
   private bindAppEvents(): void {
-    const { eventBus, input, renderer, saveService, audio, droneSystem } = this.services;
+    const { eventBus, input, renderer, saveService, audio, droneSystem, endgameSystem } = this.services;
 
+    for (const inputEvent of ['input:dash', 'input:swing', 'input:interact', 'input:canvasClick']) {
+      eventBus.on(inputEvent, () => { if (this.isPlaying && !this.services.ui.activeModal) this.stormSystem.noteActivity(); });
+    }
+
+    eventBus.on<readonly string[]>('ascension:requested', upgrades => this.beginAscension(upgrades));
     eventBus.on('input:dash', () => this.interactions.triggerDash());
     eventBus.on('input:swing', () => this.interactions.triggerSwing());
     eventBus.on('input:interact', () => this.interactions.triggerContextInteract());
@@ -117,6 +134,20 @@ export class GameApp {
       this.tutorial.recordPickup(this.state, drop, this.clock.worldTime);
     });
     eventBus.on('building:deposited', (id: string) => this.tutorial.recordDeposit(this.state, id));
+    eventBus.on<GameState>('contract:completed', state => {
+      if (state === this.state) endgameSystem.recordContract(state);
+    });
+    eventBus.on<{ state: GameState; routeId: string }>('airship:claimed', ({ state, routeId }) => {
+      if (state === this.state) {
+        endgameSystem.recordExpedition(state, routeId);
+        this.services.contractSystem.recordExpedition(state, routeId);
+      }
+    });
+
+    eventBus.on<string>('equipment:serviced', id => {
+      const drone = droneSystem.drones.find(item => droneEquipmentKey(item) === id);
+      if (drone) delete drone.disabledFor;
+    });
 
     eventBus.on('upgrade:purchased', (data: { id?: string }) => {
       if (DRONE_KINDS.some(kind => DRONE_MODELS[kind].upgrade === data?.id)) {
@@ -131,6 +162,8 @@ export class GameApp {
     eventBus.on('fx:floatingText', (data: { x: number; y: number; text: string; color?: string }) => {
       renderer.effectsRenderer.addFloatingText(data.x, data.y, data.text, data.color || '#fef3c7');
     });
+
+    eventBus.on<{ x: number; y: number }>('combat:fainted', ({ x, y }) => renderer.camera.recenter(x, y));
 
     eventBus.on('game:hitstop', (data: { duration?: number }) => {
       this.clock.addHitStop(data?.duration || 0.032);
@@ -178,19 +211,18 @@ export class GameApp {
       audio,
       saveService,
       ui,
-      contractSystem,
-      droneSystem
+      droneSystem,
+      worldSystem
     } = this.services;
-
-    if (!this.state.contracts || this.state.contracts.length === 0) {
-      this.state.contracts = contractSystem.generateContracts(this.state.phase);
-    }
 
     const saved = saveService.load();
     if (saved) {
       this.applySavePayload(saved, false);
       const startLabel = document.getElementById('btnStartLabel');
       if (startLabel) startLabel.textContent = 'Continuar jornada';
+    } else {
+      this.state = this.createJourneyState();
+      worldSystem.initNodes(this.state.worldSeed, this.state.worldLayout);
     }
 
     input.init(renderer.canvas, () => this.isPlaying, () => Boolean(ui.activeModal));
@@ -209,7 +241,11 @@ export class GameApp {
         ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
       },
       () => this.resetGame(),
-      payload => this.applySavePayload(payload)
+      payload => this.applySavePayload(payload),
+      follow => {
+        renderer.camera.setFollowPlayer(follow);
+        if (follow) renderer.camera.recenter(this.player.x, this.player.y);
+      }
     );
 
     ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
@@ -227,10 +263,13 @@ export class GameApp {
       },
       load: payload => {
         this.player = createDefaultPlayer();
-        this.services.worldSystem.initNodes();
-        const newState = createDefaultState();
-        if (!payload) newState.contracts = contractSystem.generateContracts(newState.phase);
-        this.applySavePayload(payload ?? saveService.buildSavePayload(newState, this.player, createDefaultAudioSettings()), false);
+        // Contas antigas continuam sorteando os nós ao abrir a jornada.
+        if (payload && payload.state.worldSeed === undefined && this.state.worldSeed === undefined) {
+          worldSystem.initNodes();
+        }
+        this.applySavePayload(payload ?? saveService.buildSavePayload(
+          this.createJourneyState(), this.player, createDefaultAudioSettings()
+        ), false);
         const label = document.getElementById('btnStartLabel');
         if (label) label.textContent = payload ? 'Continuar jornada' : 'Iniciar jornada';
       }
@@ -239,18 +278,31 @@ export class GameApp {
   }
 
   applySavePayload(payload: SavePayload, persist = true): void {
-    const { audio, droneSystem, saveService, ui, gatheringSystem } = this.services;
+    const { audio, droneSystem, saveService, ui, gatheringSystem, worldSystem } = this.services;
 
+    if (payload.state.worldSeed !== undefined || this.state.worldSeed !== undefined) {
+      worldSystem.initNodes(payload.state.worldSeed, payload.state.worldLayout);
+    }
     this.state = payload.state;
     this.player.x = payload.playerPos.x;
     this.player.y = payload.playerPos.y;
     // Older saves can point to terrain that moved when the islands expanded.
-    if (!this.services.worldSystem.isPointWalkable(this.state, this.player.x, this.player.y)) {
+    if (!worldSystem.isPointWalkable(this.state, this.player.x, this.player.y)) {
       this.player.x = 0;
       this.player.y = 0;
     }
     this.player.backpack = [];
+    this.player.moveTarget = null;
+    this.player.attackTarget = null;
+    this.player.dashTimer = 0;
+    this.player.swingTimer = 0;
+    this.player.cooldownTimer = 0;
+    this.player.invulnTimer = 0;
+    this.player.vx = 0;
+    this.player.vy = 0;
     gatheringSystem.drops = [];
+    this.combatSystem.reset(this.state);
+    this.stormSystem.reset();
     this.simulation.resetTimers();
 
     Object.assign(audio.settings, payload.audio);
@@ -270,26 +322,58 @@ export class GameApp {
       gatheringSystem,
       droneSystem,
       worldSystem,
-      contractSystem,
       audio,
       ui,
       eventBus
     } = this.services;
 
     saveService.clear();
-    this.state = createDefaultState();
+    this.state = this.createJourneyState();
     this.player = createDefaultPlayer();
     this.simulation.resetTimers();
     gatheringSystem.drops = [];
+    this.combatSystem.reset(this.state);
+    this.stormSystem.reset();
     droneSystem.drones = [];
-    worldSystem.initNodes();
-    this.state.contracts = contractSystem.generateContracts(1);
+    worldSystem.initNodes(this.state.worldSeed, this.state.worldLayout);
     droneSystem.syncDrones(this.state);
 
     saveService.save(this.state, this.player, audio.settings, false);
     ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
     ui.closeAllModals();
     eventBus.emit('ui:toast', { message: 'Nova jornada iniciada na Clareira do Vale!' });
+  }
+
+  beginAscension(selected: readonly string[]): boolean {
+    if (!this.isPlaying || !canAscend(this.state)) return false;
+    const kept = retainedUpgrades(this.state, selected);
+    if (!kept) return false;
+    const next = createDefaultState();
+    next.cycle = this.state.cycle + 1;
+    next.worldSeed = getNextCycleSeed(this.state);
+    next.contracts = this.services.contractSystem.generateContracts(next.phase);
+    Object.assign(next.upgrades, kept);
+    Object.assign(next.storage, ASCENSION_REWARD);
+    const player = createDefaultPlayer();
+    const { saveService, audio, ui, renderer, eventBus } = this.services;
+    const payload = saveService.buildSavePayload(next, player, audio.settings);
+    if (!saveService.save(next, player, audio.settings)) {
+      eventBus.emit('ui:toast', { message: 'O próximo ciclo precisa ser salvo antes de começar. Tente novamente.' });
+      return false;
+    }
+    ui.closeAllModals();
+    this.clock.reset();
+    this.applySavePayload(payload, false);
+    renderer.camera.recenter(player.x, player.y);
+    eventBus.emit('ui:toast', { message: `Ascensão concluída. Ciclo ${next.cycle + 1} iniciado.` });
+    return true;
+  }
+
+  private createJourneyState(): GameState {
+    const state = createDefaultState();
+    state.worldSeed = createWorldSeed();
+    state.contracts = this.services.contractSystem.generateContracts(state.phase);
+    return state;
   }
 
   private getTutorialCue(stats = this.getStats()) {
@@ -306,6 +390,7 @@ export class GameApp {
     const stats = this.getStats();
     const tutorialCue = this.getTutorialCue(stats);
     ui.hudView.updateTutorial(tutorialCue, input.mode);
+    ui.hudView.updateStorm?.(this.state, this.isPlaying ? this.stormSystem.event : null);
     renderer.render(
       this.state,
       this.player,
@@ -319,7 +404,9 @@ export class GameApp {
       this.isPlaying,
       this.clock.realTime,
       Boolean(ui.inspectionCard.activeInspectedZone),
-      tutorialCue
+      tutorialCue,
+      this.combatSystem.enemies,
+      this.stormSystem
     );
   }
 }

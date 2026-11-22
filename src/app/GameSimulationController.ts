@@ -35,20 +35,28 @@ export class GameSimulationController {
 
     const stats = c.getStats();
 
-    // 1. Movimentação do jogador.
+    // 1. Movimentação do jogador e ameaças locais.
+    const canControl = !c.isModalOpen() && (typeof document === 'undefined' || !document.hidden);
+    c.stormSystem.update(state, player, c.clock.realTime.weather, dt, canControl && !isCatchingUp);
     if (!c.isModalOpen()) {
+      const dodging = player.dashTimer > 0;
       const inputState = c.input.getPlayerInput();
+      if (canControl && !isCatchingUp && inputState.hasInput) c.stormSystem.noteActivity();
       c.playerSystem.update(
         player,
         state,
         stats,
         dt,
         inputState,
+        (currentState, x, y) => c.worldSystem.isPlayerPositionWalkable(currentState, x, y),
         (currentState, x, y) => c.worldSystem.isPointWalkable(currentState, x, y),
         node => {
           if (!isCatchingUp) this.interactions.triggerSwing(node);
         }
       );
+      if (canControl) {
+        c.combatSystem.update(state, player, dt, c.clock.realTime.period === 'night', dodging, !isCatchingUp);
+      }
     }
 
     // 2. Descarregamento automático perto do armazém.
@@ -82,10 +90,17 @@ export class GameSimulationController {
       if (!isCatchingUp) c.ui.hudView.update(state, player, stats);
     });
 
-    // 5. Expedição, produção e automação.
+    // 5. Economia, expedição, produção e automação.
+    const marketChanged = c.economySystem.update(state, dt);
+    if (marketChanged && !isCatchingUp && c.ui.activeModal === 'modalMerchant') {
+      c.ui.refreshActiveModalResources?.(state, player, stats);
+    }
+    c.contractSystem.observeExploration(state, player, c.worldSystem.nodes);
     c.airshipSystem.update(state, dt);
     c.machineSystem.update(state, player, stats, dt);
-    c.droneSystem.update(state, stats, c.worldSystem.nodes, c.worldSystem.islands, dt);
+    c.droneSystem.update(state, stats, c.worldSystem.nodes, c.worldSystem.islands, dt, c.gatheringSystem.drops);
+    c.droneFleetSystem.update(state, dt);
+    c.progressionSystem.evaluateExpansion(state);
 
     // 6. Efeitos e câmera.
     if (!isCatchingUp) {
@@ -93,7 +108,7 @@ export class GameSimulationController {
         c.audio.playPickup();
         c.ui.hudView.animateWarehouseReceipt(resource);
       });
-      c.renderer.camera.update(player.x, player.y, dt);
+      c.renderer.camera.update(player.x, player.y);
     }
 
     // 7. Cartão contextual de inspeção.

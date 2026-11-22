@@ -53,3 +53,13 @@ Exemplo de bloco (12 é só um exemplo; confira o próximo ID disponível):
 - Se puder abrir o HTML, confira se o item aparece na seção e no filtro certo.
 - Informe o número e o título da tarefa adicionada. Este pedido é para
   registrar a tarefa no checklist. Implemente a mudança só se eu pedir.
+
+4. Atualize o status na fonte
+
+- Para iniciar ou concluir uma tarefa existente, altere o atributo
+  data-default-status do article para in-progress ou done, respectivamente.
+  O checklist aplica a mudança do arquivo sem descartar os demais estados locais.
+- Pelo Vite, o checklist se atualiza sozinho ao editar o HTML. Ao abrir o
+  arquivo direto, use "Ativar atualização automática" e selecione o próprio
+  oficina_do_vale_checklist.html. A aba acompanha as mudanças de status
+  enquanto tiver acesso ao arquivo.

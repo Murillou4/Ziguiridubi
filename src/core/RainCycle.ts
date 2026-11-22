@@ -2,7 +2,15 @@ import { clamp, lerp } from './MathUtils.ts';
 
 type RainLevel = 0 | 1 | 2 | 3;
 
+export interface StormForecast {
+  readonly id: number;
+  readonly startsIn: number;
+  readonly endsIn: number;
+  readonly duration: number;
+}
+
 export interface WeatherSnapshot {
+  readonly storm?: StormForecast;
   readonly level: RainLevel;
   readonly intensity: number;
   readonly flash: number;
@@ -84,7 +92,13 @@ export class RainCycle {
       }
       if (previousTime < strike.thunderAt && this.time >= strike.thunderAt) thunder = strike.strength;
     }
-    this.current = { level: phase.level, intensity, flash, lightningX, thunder };
+    const peak = this.phases.find(item => item.level === 3 && this.time < item.end);
+    this.current = { level: phase.level, intensity, flash, lightningX, thunder,
+      ...(peak ? { storm: {
+        id: peak.start, startsIn: Math.max(0, peak.start - this.time),
+        endsIn: peak.end - this.time, duration: peak.end - peak.start
+      } } : {})
+    };
   }
 
   private between(min: number, max: number): number {

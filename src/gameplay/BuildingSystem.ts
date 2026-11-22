@@ -1,5 +1,5 @@
 import { GameState, PlayerState, ResourceId } from '../domain/types.ts';
-import { BLUEPRINTS_DEF, BlueprintConfig, getBlueprintDistance } from '../config/buildings.ts';
+import { BLUEPRINTS_DEF, BlueprintConfig, getBlueprintDistance, isBlueprintUnlocked } from '../config/buildings.ts';
 import { InventorySystem } from './InventorySystem.ts';
 import { EventBus } from '../core/EventBus.ts';
 
@@ -34,7 +34,7 @@ export class BuildingSystem {
     let bestDist = 115;
 
     for (const bp of this.blueprints) {
-      if (state.builds[bp.id]?.built) continue;
+      if (state.builds[bp.id]?.built || !isBlueprintUnlocked(bp, state)) continue;
       const d = getBlueprintDistance(bp, playerX, playerY);
       if (d < bestDist) {
         bestDist = d;
@@ -51,7 +51,7 @@ export class BuildingSystem {
     player: PlayerState
   ): { success: boolean; completed: boolean; depositedAny: boolean } {
     const bp = this.blueprints.find(b => b.id === bpId);
-    if (!bp) return { success: false, completed: false, depositedAny: false };
+    if (!bp || !isBlueprintUnlocked(bp, state)) return { success: false, completed: false, depositedAny: false };
 
     const buildState = state.builds[bpId];
     if (!buildState || buildState.built || (bp.requiresBuild && !state.builds[bp.requiresBuild]?.built)) {
@@ -84,6 +84,8 @@ export class BuildingSystem {
     const cx = bp.x + bp.w / 2;
     const cy = bp.y + bp.h / 2;
 
+    if (allComplete) buildState.built = true;
+
     if (depositedAny) {
       this.eventBus.emit('building:deposited', bpId);
       this.eventBus.emit('sound:hammer');
@@ -102,7 +104,6 @@ export class BuildingSystem {
     }
 
     if (allComplete) {
-      buildState.built = true;
       this.eventBus.emit('sound:upgrade');
       this.eventBus.emit('fx:burst', { x: cx, y: cy, color: '#4ade80', count: 28 });
 

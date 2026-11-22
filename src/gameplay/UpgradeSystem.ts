@@ -16,12 +16,17 @@ export class UpgradeSystem {
     return required?.find(id => !state.builds[id]?.built);
   }
 
+  missingUpgrade(state: GameState, def: UpgradeDef): string | undefined {
+    const required = def.requiresUpgrade;
+    return required && (state.upgrades[required] ?? 0) < 1 ? required : undefined;
+  }
+
   canBuy(state: GameState, player: PlayerState, upgradeId: string): boolean {
     const def = this.upgrades.find(u => u.id === upgradeId);
     if (!def) return false;
     const cur = state.upgrades[upgradeId] || 0;
     if (cur >= def.maxLevel) return false;
-    if (this.missingBuild(state, def)) return false;
+    if (this.missingBuild(state, def) || this.missingUpgrade(state, def)) return false;
 
     const cost = def.costs[cur];
     return this.inventorySystem.canAfford(state, player, cost);
@@ -33,7 +38,7 @@ export class UpgradeSystem {
 
     const cur = state.upgrades[upgradeId] || 0;
     if (cur >= def.maxLevel) return false;
-    if (this.missingBuild(state, def)) return false;
+    if (this.missingBuild(state, def) || this.missingUpgrade(state, def)) return false;
 
     const cost = def.costs[cur];
     if (!this.inventorySystem.canAfford(state, player, cost)) return false;

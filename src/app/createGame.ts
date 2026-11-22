@@ -17,6 +17,9 @@ import { ContractSystem } from '../gameplay/ContractSystem.ts';
 import { UpgradeSystem } from '../gameplay/UpgradeSystem.ts';
 import { ProgressionSystem } from '../gameplay/ProgressionSystem.ts';
 import { AirshipSystem } from '../gameplay/AirshipSystem.ts';
+import { ResearchSystem } from '../gameplay/ResearchSystem.ts';
+import { EndgameSystem } from '../gameplay/EndgameSystem.ts';
+import { DroneFleetSystem } from '../gameplay/DroneFleetSystem.ts';
 
 import { GameApp } from './GameApp.ts';
 
@@ -30,7 +33,6 @@ export function createGame(canvasId: string = 'gameCanvas'): GameApp {
   const input = new InputManager(eventBus);
   const renderer = new CanvasRenderer(canvas);
   const audio = new AudioManager(eventBus);
-  const saveService = new SaveService(eventBus);
 
   const worldSystem = new WorldSystem();
   const inventorySystem = new InventorySystem();
@@ -39,11 +41,18 @@ export function createGame(canvasId: string = 'gameCanvas'): GameApp {
   const buildingSystem = new BuildingSystem(inventorySystem, eventBus);
   const machineSystem = new MachineSystem(inventorySystem, eventBus);
   const droneSystem = new DroneSystem(eventBus);
+  const droneFleetSystem = new DroneFleetSystem(inventorySystem, eventBus);
   const economySystem = new EconomySystem(inventorySystem, eventBus);
   const contractSystem = new ContractSystem(inventorySystem, eventBus);
   const upgradeSystem = new UpgradeSystem(inventorySystem, eventBus);
+  const researchSystem = new ResearchSystem(inventorySystem, eventBus);
+  const endgameSystem = new EndgameSystem(inventorySystem, eventBus);
   const progressionSystem = new ProgressionSystem(eventBus);
-  const airshipSystem = new AirshipSystem(inventorySystem, eventBus);
+  const airshipSystem = new AirshipSystem(inventorySystem, eventBus, progressionSystem);
+  const saveService = new SaveService(eventBus, state =>
+    state === app.state ? droneSystem.drones.flatMap(drone => drone.cargo) : [],
+    state => state === app.state ? app.combatSystem.recoverySnapshot() : state.combat.recovery
+  );
 
   const ui = new UIManager(
     inventorySystem,
@@ -52,6 +61,9 @@ export function createGame(canvasId: string = 'gameCanvas'): GameApp {
     contractSystem,
     upgradeSystem,
     machineSystem,
+    droneFleetSystem,
+    researchSystem,
+    endgameSystem,
     progressionSystem,
     airshipSystem,
     audio,
@@ -59,7 +71,7 @@ export function createGame(canvasId: string = 'gameCanvas'): GameApp {
     eventBus
   );
 
-  return new GameApp({
+  const app = new GameApp({
     eventBus,
     input,
     renderer,
@@ -73,10 +85,13 @@ export function createGame(canvasId: string = 'gameCanvas'): GameApp {
     buildingSystem,
     machineSystem,
     droneSystem,
+    droneFleetSystem,
     economySystem,
     contractSystem,
     upgradeSystem,
     progressionSystem,
-    airshipSystem
+    airshipSystem,
+    endgameSystem
   });
+  return app;
 }

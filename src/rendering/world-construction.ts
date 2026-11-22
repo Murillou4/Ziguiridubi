@@ -1,4 +1,6 @@
 import { BlueprintConfig } from '../config/buildings.ts';
+import { drawDefenseStructure } from './defense-props.ts';
+import { paint } from './illustration.ts';
 
 const TAU = Math.PI * 2;
 
@@ -407,6 +409,52 @@ function drawSiteFoundation(ctx: CanvasRenderingContext2D): void {
   ellipse(ctx, 6, 13, 33, 9, 'rgba(42, 33, 22, .24)');
 }
 
+function drawTradingPost(ctx: CanvasRenderingContext2D, progress: number): void {
+  ctx.lineWidth = 1.35;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#493528';
+
+  placePart(ctx, progress, .08, .35, () => {
+    paint(ctx, 'M-27 7 18 9 32 0 29 8 18 15-27 13Z', '#786957');
+    paint(ctx, 'M-27 7-14-3 31-2 32 0 18 9Z', '#a89876');
+    paint(ctx, 'M-23 11-10 12M-2 12l12 1m9-2 10-6', 'transparent');
+    paint(ctx, 'M10 4 28-8V-36L10-25Z', '#75543a');
+    paint(ctx, 'M15-24v24m5-27v24m4-27v23', 'transparent');
+    paint(ctx, 'M-24-28H13V7H-24Z', '#99724f');
+    paint(ctx, 'M-20-26H9V-10H-20Z', '#574237');
+    paint(ctx, 'M-17-14h8v4h-8zm13-3h8v7h-8z', '#b9935f');
+    paint(ctx, 'M-25-27h5V6h-5zm34 0h5V7H9z', '#684733');
+    paint(ctx, 'M-25-27h2V6h-2zm34 0h2V6H9z', '#bc9062', false);
+    paint(ctx, 'M-24-5H14M-24 0H14', 'transparent');
+    paint(ctx, 'M-25-11H12l4 3H-28Z', '#d4a26d');
+    paint(ctx, 'M-28-8h44v4h-44z', '#aa7047');
+  });
+
+  placePart(ctx, progress, .39, .75, () => {
+    paint(ctx, 'M-30-28-13-52 6-63 32-38 15-26Z', '#466764');
+    paint(ctx, 'M-13-52 6-63 32-38 15-26Z', '#789089');
+    paint(ctx, 'M-5-44 13-54M2-38l17-10m-9 18 17-11m-24-10 6 6m-3-18 9 9', 'transparent');
+    paint(ctx, 'M-28-28-13-50 13-26Z', '#8c613f');
+    paint(ctx, 'M-23-32l10-14 18 17z', '#c09260');
+    paint(ctx, 'M-15-37h6v6h-6z', '#6c4e38');
+    paint(ctx, 'M-32-27-14-54-10-52 17-27 13-23-13-47-28-24Z', '#527571');
+    paint(ctx, 'M-29-27-13-51 15-26 14-25-13-49-28-26Z', '#92a395', false);
+    paint(ctx, 'M-25-25H11v5h-36z', '#6b4933');
+    paint(ctx, 'M-11-25h13v8h-13z', '#ba985c');
+    paint(ctx, 'M-8-22h7m-3-2 3 2-3 2', 'transparent');
+  });
+
+  placePart(ctx, progress, .72, .96, () => {
+    paint(ctx, 'M14 2 20-3h12v11l-6 5H14Z', '#8f623d');
+    paint(ctx, 'M14 2 20-3h12l-6 5Z', '#c99e64');
+    paint(ctx, 'M14 2h12v11H14z', '#ac784c');
+    paint(ctx, 'M16 4l8 7m0-7-8 7', 'transparent');
+    paint(ctx, 'M-22-23v7m-4 1 2-3h5l2 3-1 6h-7z', '#e9b66e');
+    paint(ctx, 'M-24-15h4v4h-4z', '#f8dd9b', false);
+  });
+}
+
 const SIGN_SCALE = 4;
 const SIGN_FONT = 'bold 9px Georgia, serif';
 const siteSigns = new Map<string, { image: HTMLCanvasElement; x: number; y: number }>();
@@ -520,6 +568,11 @@ export function drawConstructionSite(
     case 'airshipDock':
       drawDock(ctx, progress);
       break;
+    case 'tradingPost':
+      drawTradingPost(ctx, progress);
+      break;
+    default:
+      drawDefenseStructure(ctx, bp.id, progress);
   }
 
   if (!built) drawSiteSign(ctx, bp.name);

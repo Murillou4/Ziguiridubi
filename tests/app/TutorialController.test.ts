@@ -12,7 +12,7 @@ function createTutorial() {
 }
 
 describe('TutorialController', () => {
-  it('avança na ordem das ações e conclui somente ao receber o depósito na serraria', () => {
+  it('avança na ordem das ações e mantém a orientação após um depósito parcial', () => {
     const state = createDefaultState();
     const tutorial = createTutorial();
 
@@ -38,6 +38,10 @@ describe('TutorialController', () => {
 
     tutorial.recordDeposit(state, 'furnace');
     expect(state.tutorialStep).toBe('deposit');
+    state.builds.sawmill.paid.wood = 2;
+    tutorial.recordDeposit(state, 'sawmill');
+    expect(state.tutorialStep).toBe('deposit');
+    state.builds.sawmill.built = true;
     tutorial.recordDeposit(state, 'sawmill');
     expect(state.tutorialStep).toBe('done');
   });

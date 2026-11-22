@@ -1,7 +1,9 @@
 import { DerivedStats, GameState, PlayerState, ResourceId } from '../domain/types.ts';
 import { RESOURCES, SELLABLE_RESOURCES } from '../config/resources.ts';
 import { InventorySystem } from '../gameplay/InventorySystem.ts';
-import { EconomySystem, getSaleValue, getSurplusReserve } from '../gameplay/EconomySystem.ts';
+import { MERCHANT_RANKS, merchantRank } from '../domain/Merchant.ts';
+import { SURVEY_CONTRACTS } from '../config/contracts.ts';
+import { EconomySystem, getSurplusReserve } from '../gameplay/EconomySystem.ts';
 import { ContractSystem } from '../gameplay/ContractSystem.ts';
 import { resourceIcon } from './resource-icon.ts';
 
@@ -98,8 +100,9 @@ export class MerchantModal {
   }
 
   render(state: GameState, player: PlayerState, stats: DerivedStats): void {
+    this.contractSystem.ensureOffers(state);
     const signature = JSON.stringify([
-      this.activeTab, this.showEmptyStock, state.storage, player.backpack, state.contracts, stats.merchantMult, state.surplusReserves
+      this.activeTab, this.showEmptyStock, state.storage, player.backpack, state.contracts, stats.merchantMult, state.surplusReserves, state.combat.defeats, state.merchant, state.defense.protected
     ]);
     if (signature === this.renderedState) return;
     this.renderedState = signature;
@@ -147,7 +150,7 @@ export class MerchantModal {
     if (filter) filter.textContent = this.showEmptyStock ? 'Só em estoque' : 'Mostrar sem estoque';
 
     const surplus = stock.reduce((total, { resource, have }) =>
-      total + getSaleValue(Math.max(0, have - getSurplusReserve(state, resource.id)), resource.sellPrice, stats.merchantMult), 0);
+      total + this.economySystem.quote(state, resource.id, Math.max(0, have - getSurplusReserve(state, resource.id)), stats.merchantMult), 0);
     const sellSurplus = document.getElementById('btnSellSurplus') as HTMLButtonElement | null;
     if (sellSurplus) sellSurplus.disabled = surplus <= 0;
     const surplusCoins = document.getElementById('merchantSurplusCoins');
@@ -156,13 +159,14 @@ export class MerchantModal {
     if (!shown.length) return '<p class="merchant-empty">Seu estoque está vazio. Colete materiais para vender.</p>';
 
     return shown.map(({ resource, have }) => {
-      const unit = Math.max(1, getSaleValue(1, resource.sellPrice, stats.merchantMult));
-      const total = Math.max(1, getSaleValue(have, resource.sellPrice, stats.merchantMult));
+      const unit = this.economySystem.quote(state, resource.id, 1, stats.merchantMult);
+      const total = this.economySystem.quote(state, resource.id, have, stats.merchantMult);
+      const discounted = this.economySystem.isDiscounted(state, resource.id);
       return `
         <article class="merchant-sale">
           <div class="merchant-item">
             <span class="merchant-item-icon">${resourceIcon(resource.id, true)}</span>
-            <div><h4>${resource.name}</h4><p>${numberFormat.format(have)} em estoque · ${unit} moedas/un.</p></div>
+            <div><h4>${resource.name}</h4><p>${numberFormat.format(have)} em estoque · ${unit} moedas/un.${discounted ? ' · <strong class="ui-ink-honey">Desvalorizado</strong>' : ''}</p></div>
           </div>
           ${have > 0 ? `
             <div class="merchant-sale-actions">
@@ -180,8 +184,18 @@ export class MerchantModal {
   }
 
   private renderContracts(state: GameState, player: PlayerState, stats: DerivedStats): string {
-    return state.contracts.map(contract => {
-      const ready = this.inventorySystem.canAfford(state, player, contract.req);
+    const rank = merchantRank(state);
+    const next = MERCHANT_RANKS.find(entry => entry.reputation > rank.reputation);
+    const reputation = `<div class="merchant-hunt-reputation">
+      <strong>Reputação do mercador · ${numberFormat.format(state.merchant.reputation)}</strong>
+      <p>${rank.name} · ${rank.perk}</p>
+      ${next ? `<p>Em ${next.reputation} · ${next.name} · ${next.perk}</p>` : ''}
+    </div>`;
+    return reputation + state.contracts.map(contract => {
+      const progress = this.contractSystem.getHuntProgress(state, contract);
+      const defended = this.contractSystem.getDefenseProgress(state, contract);
+      const journey = this.contractSystem.getJourneyProgress(state, contract);
+      const ready = this.contractSystem.canComplete(state, player, contract);
       const reward = numberFormat.format(Math.round(contract.coins * stats.merchantMult));
       const requirements = Object.entries(contract.req).map(([key, required]) => {
         const resource = key as ResourceId;
@@ -208,10 +222,15 @@ export class MerchantModal {
               <span>${resourceIcon('blueprints')} +${numberFormat.format(contract.blueprints)}</span>
             </div>
           </div>
-          <ul class="merchant-requirements" aria-label="Materiais do contrato">${requirements}</ul>
+          ${contract.hunt
+            ? `<p class="merchant-hunt-progress">Derrotas · ${progress}/${contract.hunt.required} <span> · +1 reputação</span></p>`
+            : contract.defense ? `<p class="merchant-hunt-progress"> ${contract.defense.invasion ? 'Invasões repelidas' : 'Eventos defendidos'} · ${defended}/1 · +1 reputação</p>`
+            : contract.exploration ? `<p class="merchant-hunt-progress">${SURVEY_CONTRACTS[contract.exploration.site]?.hint ?? ''} · ${journey}/1</p>`
+            : contract.expedition ? `<p class="merchant-hunt-progress">Resgate a carga da rota indicada · ${journey}/1</p>`
+            : `<ul class="merchant-requirements" aria-label="Materiais do contrato">${requirements}</ul>`}
           ${ready ? `<button type="button" class="merchant-action ui-fill-moss ui-hover-moss" data-ct-id="${id}" data-merchant-action="contract-${id}">Entregar contrato</button>` : ''}
         </article>
       `;
-    }).join('') || '<p class="merchant-empty">Nenhum contrato disponível.</p>';
+    }).join('');
   }
 }

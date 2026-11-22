@@ -4,8 +4,12 @@ export class Camera {
   public zoom = 1;
   private following = true;
 
+  setFollowPlayer(follow: boolean): void {
+    this.following = follow;
+  }
+
   pan(dx: number, dy: number): void {
-    this.following = false;
+    if (this.following) return;
     this.x -= dx / this.zoom;
     this.y -= dy / this.zoom;
   }
@@ -20,7 +24,6 @@ export class Camera {
   }
 
   recenter(x: number, y: number): void {
-    this.following = true;
     this.x = x;
     this.y = y;
   }
@@ -32,11 +35,8 @@ export class Camera {
     };
   }
 
-  update(targetX: number, targetY: number, dt: number): void {
-    if (this.following) {
-      this.x += (targetX - this.x) * Math.min(1, 8.5 * dt);
-      this.y += (targetY - this.y) * Math.min(1, 8.5 * dt);
-    }
+  update(targetX: number, targetY: number): void {
+    if (this.following) this.recenter(targetX, targetY);
   }
 
   setIdlePan(worldTime: number, width: number, height: number): void {

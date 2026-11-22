@@ -60,6 +60,24 @@ describe('CloudSaveSync', () => {
     return session;
   }
 
+  it('restores escort and a decided travel encounter through checkpoints', async () => {
+    const cloud = cloudFixture();
+    const first = open(cloud);
+    await first.start();
+    const checkpoint = payload(2);
+    checkpoint.state.cycle = 2;
+    checkpoint.state.worldSeed = 91234;
+    checkpoint.state.airship = { activeRouteId: 'cloud_village', elapsed: 18, duration: 35, completed: false,
+      risky: { hazard: 'flock', failed: false, escorted: true, cargo: { planks: 12, stone: 6 } } };
+    first.checkpoint(checkpoint);
+    await first.syncNow();
+    first.close();
+    const resumed = await open(cloud).start();
+    expect(resumed?.state.airship).toEqual(checkpoint.state.airship);
+    expect(resumed?.state.cycle).toBe(2);
+    expect(resumed?.state.worldSeed).toBe(91234);
+  });
+
   it('coalesces changes, snapshots data and skips saves that only change the timestamp', async () => {
     const cloud = cloudFixture();
     const write = vi.spyOn(cloud, 'write');

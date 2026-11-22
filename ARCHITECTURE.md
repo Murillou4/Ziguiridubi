@@ -244,3 +244,26 @@ A validação de navegador é automatizada com Playwright em Chromium desktop e 
 ### Revisão visual de navegador
 
 As capturas produzidas pelo Playwright foram revisadas em Chromium desktop (1440×900) e no perfil mobile emulado. A inspeção encontrou um cartão de objetivo largo demais para compartilhar a linha superior em telas estreitas. O HUD foi ajustado com larguras responsivas e o teste mobile agora verifica que os elementos da linha superior permanecem dentro da largura do viewport. A validação automatizada continua sem substituir uma verificação em aparelhos físicos.
+
+## 12. Critérios de fechamento dos lotes de expansão
+
+Antes de iniciar o lote seguinte, valide os itens abaixo no build do lote atual. Registre o cenário, o resultado e o que ficou fora da validação em [VALIDACAO.md](VALIDACAO.md).
+
+1. **Arquitetura.** Mantenha as regras de negócio nos sistemas de gameplay responsáveis. Deixe composição e ciclo de vida em `app/`, conteúdo em `config/`, serialização e recuperação em `persistence/` e a apresentação em `ui/`, `rendering/` e `audio/`. Use `EventBus` para avisos, efeitos e pedidos de save.
+2. **Sorteios.** Injete o RNG em cada sistema que ganhar ou alterar um sorteio. Use o mesmo RNG controlado nos testes e preserve a seed do mundo nos fluxos de salvar, carregar e importar. Mantenha efeitos cosméticos em um fluxo independente dos sorteios que alteram o gameplay.
+3. **Regressões.** Escreva testes unitários para regras novas e caminhos de falha. Rode typecheck, testes unitários, build e os E2E afetados. Jogue o trecho alterado pelos controles normais e confirme que dá para avançar até a primeira recompensa e retomar de um save existente.
+4. **Sessões e integridade.** Cubra uma sessão curta e uma longa, incluindo pausa, aba em segundo plano ou catch-up e recarga conforme o recurso. Confira drones sem progresso, contabilize materiais e recompensas antes e depois de salvar, tente resgatar ou acionar a mesma operação duas vezes e verifique pré-requisitos, mensagens de bloqueio e retomada.
+5. **Cozy Steampunk.** Preserve um mundo acolhedor, sinais legíveis e feedback de interação, produção, recompensa e risco. Revise áudio e visual em jogo. Para eventos importantes, mantenha um aviso recuperável no HUD ou no painel até a ação do jogador, considerando que um aviso breve pode passar com a aba em segundo plano.
+6. **Ritmo e automação.** Confira custos contra a [referência econômica](ECONOMIA.md). Entregue recompensas perceptíveis ao longo da progressão e mantenha as rotas manual e automatizada úteis. Teste progresso sem interação contínua durante o tempo simulado, com pausas e retomadas sem perda de produção adquirida. Ganhos com o navegador fechado exigem uma regra própria e validação no lote que os introduzir.
+
+### Sistemas a reaproveitar
+
+| Lote | Base atual |
+| --- | --- |
+| M1 · Endgame e progressão permanente | `AirshipSystem` para a Cidadela e as recompensas, `ProgressionSystem` para transições, `UpgradeSystem` para o Coração Celeste e `SaveService` para persistência da progressão. |
+| M2 · Economia e contratos | `EconomySystem`, `ContractSystem`, `InventorySystem` e os testes de `EconomyBalance`. Os contratos continuam sendo a fonte de Plantas Técnicas para upgrades e pesquisas. Injete o RNG ao evoluir o sorteio dos contratos e mantenha o preço-base do cristal como referência de comparação. |
+| M3 · Evolução da automação | `DroneSystem` conduz a coleta e usa os atributos operacionais de `domain/DroneFleet.ts`. `DroneFleetSystem` controla fabricação, encaixes, modos, níveis Mk e levantamentos do Explorador. O estado persistente fica em `GameState.droneFleet`. O Núcleo de Automação e a Navegação de Drones abrem a estação modular. As aquisições das quatro categorias continuam em `UpgradeSystem`. |
+| M4 · Combate e inimigos | `PlayerSystem` para entrada de movimento, dash e temporizadores, `PlayerInteractionController` para a ação de golpe, `WorldSystem` para área caminhável e `EventBus` para efeitos. Mantenha as regras de alvos e dano nos sistemas de combate e use `ResearchSystem` nas compras de tecnologias. |
+| M5 · Tempestades e defesa | `GameClock`, `RainCycle`, `WorldRenderer`, `WeatherAudio`, fauna e HUD. Use o clima como fonte do estado da tempestade e modele as ameaças e proteções em seus sistemas. Ligue as pesquisas dos projetos à disponibilidade de `BuildingSystem`. Integre Escudo e Sentinela às regras de ameaça em M5-04 e o Reparador às regras de danos e manutenção em M5-06. |
+| M6 · Novas fases do arquipélago | `WorldSystem`, seed, `config/world.ts`, `BuildingSystem`, `ProgressionSystem` e `SaveMigrator` para novas ilhas, conexões, requisitos e continuidade dos saves. A Expansão Celeste fica registrada em `state.upgrades[LEGENDARY_UPGRADE_IDS.celestialExpansion]` para a regra de acesso à região. |
+| M7 · Expedições avançadas e Ascensão | `AirshipSystem`, configuração de rotas, `ProgressionSystem`, banner do HUD e `SaveService`. Reaproveite o fluxo de partida, retorno persistido e resgate único. |

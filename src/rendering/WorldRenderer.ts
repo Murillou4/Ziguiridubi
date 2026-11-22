@@ -2,10 +2,13 @@ import { GameState, IslandDef, ResourceNode } from '../domain/types.ts';
 import { createRandomCloudGeometry, type Cloud, type CloudPuff } from '../gameplay/WorldSystem.ts';
 import { clamp } from '../core/MathUtils.ts';
 import type { IslandLighting, SkyPalette } from '../core/GameClock.ts';
+import { LIGHTNING_RADIUS } from '../config/defense.ts';
+import type { StormStrike } from '../gameplay/StormDefenseSystem.ts';
 import type { WeatherSnapshot } from '../core/RainCycle.ts';
+import { drawIslandCliff, traceIslandSurface } from './world-landforms.ts';
 import {
   drawIslandAmbient,
-  drawIslandDaylightOverlay,
+  drawIslandLanternGlow,
   drawIslandGround,
   drawIslandGroundFauna,
   drawIslandHangings,
@@ -14,6 +17,19 @@ import {
 } from './world-terrain.ts';
 
 const TAU = Math.PI * 2;
+const PLAZA_EDGE = [[-184, 12], [-173, -51], [-126, -93], [-49, -110], [49, -102],
+  [126, -83], [172, -43], [183, 9], [165, 54], [103, 90], [22, 109], [-64, 101], [-145, 67]];
+
+function tracePlaza(ctx: CanvasRenderingContext2D, scale: number, offset: number): void {
+  ctx.beginPath();
+  const last = PLAZA_EDGE[PLAZA_EDGE.length - 1];
+  ctx.moveTo((last[0] + PLAZA_EDGE[0][0]) * scale / 2, (last[1] + PLAZA_EDGE[0][1]) * scale / 2 + offset);
+  PLAZA_EDGE.forEach(([x, y], index) => {
+    const [nextX, nextY] = PLAZA_EDGE[(index + 1) % PLAZA_EDGE.length];
+    ctx.quadraticCurveTo(x * scale, y * scale + offset, (x + nextX) * scale / 2, (y + nextY) * scale / 2 + offset);
+  });
+  ctx.closePath();
+}
 
 function fractional(value: number): number {
   return value - Math.floor(value);
@@ -169,6 +185,38 @@ export class WorldRenderer {
     ctx.restore();
   }
 
+  renderStormDischarge(ctx: CanvasRenderingContext2D, warning: StormStrike | null, discharge: StormStrike | null): void {
+    ctx.save();
+    if (warning) {
+      ctx.beginPath();
+      ctx.arc(warning.x, warning.y, LIGHTNING_RADIUS, 0, TAU);
+      ctx.fillStyle = '#ffc47b30';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#ffd08c';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 14px system-ui';
+      ctx.fillStyle = '#fff0be';
+      ctx.fillText(`${Math.ceil(warning.remaining)} s`, warning.x, warning.y + 6);
+    }
+    if (discharge) {
+      ctx.beginPath();
+      ctx.moveTo(discharge.x + 24, discharge.y - 290);
+      ctx.lineTo(discharge.x - 26, discharge.y - 177);
+      ctx.lineTo(discharge.x + 12, discharge.y - 119);
+      ctx.lineTo(discharge.x - 16, discharge.y - 67);
+      ctx.lineTo(discharge.x, discharge.y);
+      ctx.strokeStyle = discharge.redirected ? '#b4e7ef' : '#fff4b2';
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = Math.min(1, discharge.remaining * 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   renderRainSplashes(
     ctx: CanvasRenderingContext2D,
     islands: readonly IslandDef[],
@@ -209,7 +257,8 @@ export class WorldRenderer {
     w: number,
     h: number,
     time: number,
-    weather: WeatherSnapshot
+    weather: WeatherSnapshot,
+    reducedMotion = false
   ): void {
     const rain = weather.intensity;
     if (rain <= 0.005) return;
@@ -217,13 +266,13 @@ export class WorldRenderer {
     ctx.fillStyle = '#202e48';
     ctx.globalAlpha = 0.20 * rain;
     ctx.fillRect(0, 0, w, h);
-    if (weather.flash > 0) {
+    if (!reducedMotion && weather.flash > 0) {
       ctx.fillStyle = '#dce9ff';
       ctx.globalAlpha = 0.16 * weather.flash;
       ctx.fillRect(0, 0, w, h);
     }
 
-    const dropCount = Math.ceil(clamp(w * h / 3900, 55, 460));
+    const dropCount = Math.ceil(clamp(w * h / 3900, 55, 460) * (reducedMotion ? .35 : 1));
     ctx.strokeStyle = '#cae2eb';
     for (let layer = 0; layer < 2; layer++) {
       const density = dropCount * (0.24 + 0.76 * rain) * (layer === 0 ? 0.72 : 0.28);
@@ -318,25 +367,23 @@ export class WorldRenderer {
     nodes: readonly ResourceNode[] = []
   ): void {
     islands.forEach(isl => {
+      const left = isl.x - isl.w / 2;
+      const top = isl.y - isl.h / 2;
+      if (view && (left + isl.w < view.x0 || left > view.x1 || top + isl.h + 85 < view.y0 || top > view.y1)) return;
       const unlocked = isl.unlocked(state);
       ctx.save();
       if (!unlocked) ctx.globalAlpha = 0.45;
-      const left = isl.x - isl.w / 2;
-      const top = isl.y - isl.h / 2;
-
-      ctx.fillStyle = isl.cliffColor;
-      roundRect(ctx, left + 8, top + 28, isl.w - 16, isl.h, 38);
-      ctx.fill();
+      drawIslandCliff(ctx, isl);
 
       // Raízes e trepadeiras balançando sob o penhasco.
       drawIslandHangings(ctx, isl, worldTime, view);
 
       ctx.fillStyle = isl.edgeColor;
-      roundRect(ctx, left, top + 8, isl.w, isl.h, 38);
+      traceIslandSurface(ctx, isl, 8);
       ctx.fill();
 
       ctx.fillStyle = isl.topColor;
-      roundRect(ctx, left, top, isl.w, isl.h, 38);
+      traceIslandSurface(ctx, isl);
       ctx.fill();
 
       drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes);
@@ -344,16 +391,13 @@ export class WorldRenderer {
       if (isl.id === 'hub') {
         // Praça de terra batida, com borda irregular e pedras discretas.
         ctx.fillStyle = '#668b59';
-        ctx.beginPath();
-        ctx.ellipse(0, 8, 190, 130, 0, 0, Math.PI * 2);
+        tracePlaza(ctx, 1.08, 6);
         ctx.fill();
-        ctx.fillStyle = '#b4a477';
-        ctx.beginPath();
-        ctx.ellipse(0, 4, 178, 117, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#9e906b';
+        tracePlaza(ctx, 1.015, 4);
         ctx.fill();
-        ctx.fillStyle = '#c7b78a';
-        ctx.beginPath();
-        ctx.ellipse(0, -1, 168, 106, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#b8a880';
+        tracePlaza(ctx, .99, 0);
         ctx.fill();
 
         // Lajes e pequenas marcas criam textura sem obstruir a circulação.
@@ -373,7 +417,7 @@ export class WorldRenderer {
         }
       }
 
-      if (lighting) drawIslandDaylightOverlay(ctx, isl, lighting, view);
+      if (lighting) drawIslandLanternGlow(ctx, isl, lighting.lanternGlow, view);
       drawIslandGroundFauna(ctx, isl, unlocked, worldTime, view);
 
       ctx.restore();

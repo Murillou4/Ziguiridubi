@@ -14,7 +14,9 @@ export const NODE_CONFIGS: Record<NodeType, NodeConfig> = {
   tree:  { name: 'Carvalho do Vale', resource: 'wood',       maxHp: 3, reqPower: 1, radius: 26, mat: 'wood',  respawn: 10 },
   rock:  { name: 'Rocha de Ardósia', resource: 'stone',      maxHp: 4, reqPower: 1, radius: 24, mat: 'stone', respawn: 12 },
   iron:  { name: 'Veio de Ferro',    resource: 'ironOre',    maxHp: 5, reqPower: 2, radius: 26, mat: 'iron',  respawn: 14 },
-  ether: { name: 'Cristal Etéreo',   resource: 'etherCryst', maxHp: 6, reqPower: 3, radius: 27, mat: 'ether', respawn: 17 }
+  ether: { name: 'Cristal Etéreo',   resource: 'etherCryst', maxHp: 6, reqPower: 3, radius: 27, mat: 'ether', respawn: 17 },
+  skyOre: { name: 'Veio de Minério Celeste', resource: 'skyOre', maxHp: 7, reqPower: 3, radius: 26, mat: 'iron', respawn: 16 },
+  etherFiber: { name: 'Trama Etérea', resource: 'etherFiber', maxHp: 5, reqPower: 3, radius: 24, mat: 'ether', respawn: 13 }
 };
 
 export const ISLANDS_DEF: IslandDef[] = [
@@ -65,6 +67,11 @@ export const ISLANDS_DEF: IslandDef[] = [
     edgeColor: '#334e66',
     cliffColor: '#2d3b4d',
     unlocked: (s: GameState) => Boolean(s.builds.westBridge?.built)
+  },
+  {
+    id: 'ether_frontier', name: 'Fronteira Etérea', x: 1980, y: 0, w: 700, h: 700,
+    topColor: '#5b7883', edgeColor: '#3b5b63', cliffColor: '#424257',
+    unlocked: (s: GameState) => Boolean(s.builds.frontierBridge?.built)
   }
 ];
 
@@ -72,7 +79,8 @@ export const ISLAND_RESOURCE_COUNTS: Record<string, Readonly<Partial<Record<Node
   hub: { tree: 17, rock: 9 },
   east_hill: { iron: 11, rock: 5, tree: 2 },
   north_dock: { tree: 6, rock: 4 },
-  west_crystal: { ether: 11, rock: 1 }
+  west_crystal: { ether: 11, rock: 1 },
+  ether_frontier: { skyOre: 8, etherFiber: 8, rock: 2 }
 };
 
 export const HUB_PLAZA = { x: 0, y: 8, radiusX: 190, radiusY: 130 };
@@ -130,9 +138,9 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     cruiseAltitude: 18,
     restDuration: [1.8, 4.2],
     moveDuration: [3.2, 6.5],
-    scale: 1,
-    primaryColors: ['#ffd35c', '#ff9fb8', '#8fd3ff', '#ffa86b', '#c8a6ff'],
-    accentColor: '#5a3f2a'
+    scale: 1.04,
+    primaryColors: ['#e3ad58', '#d79099', '#88b4c3', '#ce8863', '#b499c6'],
+    accentColor: '#f2d8a0'
   },
   valley_songbird: {
     id: 'valley_songbird',
@@ -143,9 +151,9 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     cruiseAltitude: 28,
     restDuration: [2.4, 5.4],
     moveDuration: [1.4, 2.8],
-    scale: 1,
-    primaryColors: ['#60a5fa', '#f59e0b', '#fb7185', '#34d399'],
-    accentColor: '#fef3c7'
+    scale: 1.12,
+    primaryColors: ['#537d89', '#a46b48', '#a97768', '#6e8660'],
+    accentColor: '#eed2a4'
   },
   wind_gull: {
     id: 'wind_gull',
@@ -156,9 +164,9 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     cruiseAltitude: 46,
     restDuration: [2.0, 4.0],
     moveDuration: [6.0, 12.0],
-    scale: 1.15,
-    primaryColors: ['#f8fafc', '#e2e8f0'],
-    accentColor: '#64748b'
+    scale: 1.13,
+    primaryColors: ['#e8e5d3', '#d8dfd8'],
+    accentColor: '#838b8c'
   },
   breeze_swift: {
     id: 'breeze_swift',
@@ -169,9 +177,9 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     cruiseAltitude: 36,
     restDuration: [1.5, 3.0],
     moveDuration: [5.0, 9.0],
-    scale: 0.9,
-    primaryColors: ['#38bdf8', '#1e3a8a'],
-    accentColor: '#bae6fd'
+    scale: .98,
+    primaryColors: ['#4e6c81', '#4b586e'],
+    accentColor: '#b8bab2'
   },
   hill_hare: {
     id: 'hill_hare',
@@ -182,9 +190,9 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     cruiseAltitude: 0,
     restDuration: [2.8, 6.2],
     moveDuration: [1.2, 2.5],
-    scale: 1,
-    primaryColors: ['#d6b892', '#c49a6c', '#e7d3b5'],
-    accentColor: '#fbcfe8'
+    scale: 1.1,
+    primaryColors: ['#c4a27b', '#ac865f', '#d6ba99'],
+    accentColor: '#d3958c'
   },
   copper_hedgehog: {
     id: 'copper_hedgehog',
@@ -195,9 +203,9 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     cruiseAltitude: 0,
     restDuration: [2.2, 4.8],
     moveDuration: [2.0, 4.2],
-    scale: 0.95,
-    primaryColors: ['#9a5b34', '#7c4726'],
-    accentColor: '#f5d0a9'
+    scale: 1.13,
+    primaryColors: ['#956746', '#7b5944'],
+    accentColor: '#d7b391'
   },
   crystal_moth: {
     id: 'crystal_moth',
@@ -209,8 +217,8 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     restDuration: [2.0, 4.5],
     moveDuration: [4.0, 7.5],
     scale: 1.05,
-    primaryColors: ['#67e8f9', '#c084fc', '#a5f3fc'],
-    accentColor: '#e0f2fe',
+    primaryColors: ['#87b8ba', '#a98cba', '#a0c5be'],
+    accentColor: '#e8d8c1',
     glowColor: '#67e8f9'
   },
   ether_owl: {
@@ -223,8 +231,8 @@ export const FAUNA_SPECIES_DEF: Record<FaunaSpeciesId, FaunaSpeciesDef> = {
     restDuration: [4.0, 8.0],
     moveDuration: [3.2, 5.8],
     scale: 1.1,
-    primaryColors: ['#cbd5e1', '#94a3b8'],
-    accentColor: '#fde047',
+    primaryColors: ['#8c9293', '#7e8492'],
+    accentColor: '#c4b69d',
     glowColor: '#bae6fd'
   }
 };

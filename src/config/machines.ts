@@ -45,7 +45,19 @@ export const MACHINE_RECIPES = {
     floatColor: '#fbbf24',
     burstColor: '#f59e0b',
     burstCount: 10
+  },
+  skyFoundry: {
+    id: 'skyFoundry', name: 'Fundição de Aço',
+    inputs: { skyOre: 2, ironIngot: 1 }, outputResource: 'skySteel',
+    baseRate: .32, floatText: 'Aço Celeste', floatColor: '#9be1d6', burstColor: '#83bfa8', burstCount: 8
+  },
+  etherRefinery: {
+    id: 'etherRefinery', name: 'Refinaria Etérea',
+    inputs: { etherFiber: 2, etherCryst: 1 }, outputResource: 'etherThread',
+    baseRate: .4, floatText: 'Fio de Éter', floatColor: '#e2afe6', burstColor: '#acc3ed', burstCount: 8
   }
 } as const satisfies Record<string, MachineRecipe>;
 
 export type MachineId = keyof typeof MACHINE_RECIPES;
+
+export const RECLAIMED_GEAR_INPUTS = { ...MACHINE_RECIPES.gearWorkshop.inputs, planks: 1 };

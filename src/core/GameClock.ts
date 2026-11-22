@@ -1,4 +1,5 @@
 import { CLEAR_WEATHER, RainCycle, type WeatherSnapshot } from './RainCycle.ts';
+import { localSolarCoordinates, solarPaletteHour } from './SolarClock.ts';
 
 export type DayPeriod = 'dawn' | 'day' | 'dusk' | 'night';
 
@@ -12,9 +13,9 @@ export interface SkyPalette {
 }
 
 export interface IslandLighting {
-  /** Cor de tonalização atmosférica sobre o terreno da ilha. */
+  /** Cor de tonalização atmosférica sobre o mundo. */
   tintColor: string;
-  /** Opacidade calibrada (<= 0.34) para manter trilhas e recursos legíveis. */
+  /** Opacidade da tonalização atmosférica [0..1]. */
   tintAlpha: number;
   /** Fator de luz solar [0..1] (1 = meio-dia, 0 = noite). */
   daylight: number;
@@ -32,6 +33,8 @@ export interface RealTimeSnapshot {
   seconds: number;
   /** Hora decimal contínua no intervalo [0, 24). */
   hourDecimal: number;
+  /** Hora equivalente na paleta ambiental, alinhada à posição solar da região. */
+  solarHourDecimal: number;
   period: DayPeriod;
   periodLabel: string;
   sky: SkyPalette;
@@ -70,7 +73,7 @@ const KEYFRAMES: readonly TimeKeyframe[] = [
     glowAlpha: 0.14,
     starAlpha: 0.85,
     tint: [14, 26, 56],
-    tintAlpha: 0.32,
+    tintAlpha: 0.48,
     daylight: 0.08,
     lanternGlow: 1.0,
     firefly: 0.9,
@@ -87,7 +90,7 @@ const KEYFRAMES: readonly TimeKeyframe[] = [
     glowAlpha: 0.18,
     starAlpha: 0.65,
     tint: [18, 30, 62],
-    tintAlpha: 0.28,
+    tintAlpha: 0.40,
     daylight: 0.14,
     lanternGlow: 0.9,
     firefly: 0.55,
@@ -189,7 +192,7 @@ const KEYFRAMES: readonly TimeKeyframe[] = [
     glowAlpha: 0.16,
     starAlpha: 0.78,
     tint: [16, 28, 58],
-    tintAlpha: 0.30,
+    tintAlpha: 0.46,
     daylight: 0.10,
     lanternGlow: 0.95,
     firefly: 0.95,
@@ -206,7 +209,7 @@ const KEYFRAMES: readonly TimeKeyframe[] = [
     glowAlpha: 0.14,
     starAlpha: 0.85,
     tint: [14, 26, 56],
-    tintAlpha: 0.32,
+    tintAlpha: 0.48,
     daylight: 0.08,
     lanternGlow: 1.0,
     firefly: 0.9,
@@ -247,9 +250,11 @@ export function classifyDayPeriod(hourDecimal: number): DayPeriod {
 export function evaluateRealTimeAtmosphere(
   hourDecimal: number,
   jumped = false,
-  weather: WeatherSnapshot = CLEAR_WEATHER
+  weather: WeatherSnapshot = CLEAR_WEATHER,
+  solarHourDecimal = hourDecimal
 ): RealTimeSnapshot {
   const h = ((hourDecimal % 24) + 24) % 24;
+  const solarHour = ((solarHourDecimal % 24) + 24) % 24;
   const hours = Math.floor(h);
   const remMinutes = (h - hours) * 60;
   const minutes = Math.floor(remMinutes);
@@ -258,7 +263,7 @@ export function evaluateRealTimeAtmosphere(
   let k0 = KEYFRAMES[0];
   let k1 = KEYFRAMES[KEYFRAMES.length - 1];
   for (let i = 0; i < KEYFRAMES.length - 1; i++) {
-    if (h >= KEYFRAMES[i].hour && h <= KEYFRAMES[i + 1].hour) {
+    if (solarHour >= KEYFRAMES[i].hour && solarHour <= KEYFRAMES[i + 1].hour) {
       k0 = KEYFRAMES[i];
       k1 = KEYFRAMES[i + 1];
       break;
@@ -266,8 +271,8 @@ export function evaluateRealTimeAtmosphere(
   }
 
   const span = Math.max(0.0001, k1.hour - k0.hour);
-  const t = smoothstep(Math.max(0, Math.min(1, (h - k0.hour) / span)));
-  const period = classifyDayPeriod(h);
+  const t = smoothstep(Math.max(0, Math.min(1, (solarHour - k0.hour) / span)));
+  const period = classifyDayPeriod(solarHour);
   const rain = weather.intensity;
 
   return {
@@ -275,6 +280,7 @@ export function evaluateRealTimeAtmosphere(
     minutes,
     seconds,
     hourDecimal: h,
+    solarHourDecimal: solarHour,
     period,
     periodLabel: PERIOD_LABELS[period],
     sky: {
@@ -305,16 +311,17 @@ export class GameClock {
   public uiTickTimer: number = 0;
   public saveTickTimer: number = 0;
 
-  /** Relógio ambiental baseado na hora local do jogador (ou hora simulada para validação). */
-  public realTime: RealTimeSnapshot = evaluateRealTimeAtmosphere(this.readLocalHourDecimal(new Date()), true);
+  public realTime: RealTimeSnapshot;
 
   private simulatedHourOverride: number | null = null;
   private simulatedRateHoursPerSec: number = 0;
-  private lastKnownHourDecimal: number = this.realTime.hourDecimal;
+  private lastKnownHourDecimal = 0;
+  private solarCoordinates: ReturnType<typeof localSolarCoordinates>;
   private readonly rain: RainCycle;
 
   constructor(weatherRandom: () => number = Math.random) {
     this.rain = new RainCycle(weatherRandom);
+    this.realTime = this.syncRealTime(new Date(), true);
   }
 
   private readLocalHourDecimal(date: Date): number {
@@ -342,8 +349,12 @@ export class GameClock {
     const circularDelta = Math.min(rawDelta, 24 - rawDelta);
     const jumped = forceJump || circularDelta > 0.05; // > 3 minutos reais de salto
 
+    if (forceJump) this.solarCoordinates = localSolarCoordinates();
+    const paletteHour = this.simulatedHourOverride === null && this.solarCoordinates
+      ? solarPaletteHour(now, this.solarCoordinates)
+      : normalized;
     this.lastKnownHourDecimal = normalized;
-    this.realTime = evaluateRealTimeAtmosphere(normalized, jumped, this.rain.current);
+    this.realTime = evaluateRealTimeAtmosphere(normalized, jumped, this.rain.current, paletteHour);
     return this.realTime;
   }
 

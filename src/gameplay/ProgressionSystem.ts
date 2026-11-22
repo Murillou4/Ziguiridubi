@@ -33,6 +33,14 @@ export class ProgressionSystem {
     return true;
   }
 
+  evaluateExpansion(state: GameState): void {
+    if (state.phase === 6 && state.upgrades.relicCelestialCore > 0 && state.builds.lightningRod?.built &&
+        Object.values(state.defense.protected).some(count => count > 0)) {
+      state.trackedBuildId = null;
+      this.advancePhase(state, 7);
+    }
+  }
+
   getCurrentPhaseInfo(phase: number) {
     return PHASES_INFO.find(p => p.phase === phase) || PHASES_INFO[0];
   }

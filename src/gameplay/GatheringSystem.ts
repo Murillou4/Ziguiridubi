@@ -13,7 +13,8 @@ export class GatheringSystem {
   handleHitNode(
     node: ResourceNode,
     state: GameState,
-    stats: DerivedStats
+    stats: DerivedStats,
+    pauseOnCrit = true
   ): { hit: boolean; isCrit: boolean; depleted: boolean } {
     // 1. Verifica se a ferramenta possui poder suficiente
     if (stats.toolPower < node.reqPower) {
@@ -38,7 +39,7 @@ export class GatheringSystem {
     }
 
     const dmg = Math.max(1, stats.toolPower - (node.reqPower - 1));
-    const depleted = this.damageNode(node, dmg, isCrit, state, stats);
+    const depleted = this.damageNode(node, dmg, isCrit, state, stats, pauseOnCrit);
 
     if (!node.depleted) {
       node.sweetSpotTimer = node.sweetSpotDuration;
@@ -55,7 +56,8 @@ export class GatheringSystem {
     dmg: number,
     isCrit: boolean,
     state: GameState,
-    stats: DerivedStats
+    stats: DerivedStats,
+    pauseOnCrit = true
   ): boolean {
     node.hp -= dmg;
     node.hitAnim = 1.0;
@@ -63,7 +65,7 @@ export class GatheringSystem {
     this.eventBus.emit('sound:hit', { mat: node.mat, isCrit });
 
     if (isCrit) {
-      this.eventBus.emit('game:hitstop', { duration: 0.032 });
+      if (pauseOnCrit) this.eventBus.emit('game:hitstop', { duration: 0.032 });
       state.stats.criticalHits++;
       this.eventBus.emit('fx:floatingText', {
         x: node.x,
@@ -92,7 +94,7 @@ export class GatheringSystem {
       node.depleted = true;
       node.respawnTimer = node.respawnTime;
       node.sweetSpotTimer = 0;
-      yieldAmt += 1;
+      yieldAmt += 1 + stats.gatheringDepletionBonus;
       wasDepleted = true;
       this.eventBus.emit('fx:burst', {
         x: node.x,

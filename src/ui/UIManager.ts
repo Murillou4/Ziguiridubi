@@ -7,10 +7,17 @@ import { UpgradeSystem } from '../gameplay/UpgradeSystem.ts';
 import { MachineSystem } from '../gameplay/MachineSystem.ts';
 import { ProgressionSystem } from '../gameplay/ProgressionSystem.ts';
 import { AirshipSystem } from '../gameplay/AirshipSystem.ts';
+import { ResearchSystem } from '../gameplay/ResearchSystem.ts';
+import { EndgameSystem } from '../gameplay/EndgameSystem.ts';
+import { DroneFleetSystem } from '../gameplay/DroneFleetSystem.ts';
 import { AudioManager } from '../audio/AudioManager.ts';
 import { SaveService } from '../persistence/SaveService.ts';
 import { EventBus } from '../core/EventBus.ts';
+import { paintAirship } from '../rendering/airship-art.ts';
+import { drawMerchantStall, drawWarehouse } from '../rendering/world-props.ts';
+import { onWarehouseIllustrationLoad, type WarehouseArt } from '../rendering/warehouse-art.ts';
 
+import { initResourceGuide } from './ResourceGuide.ts';
 import { ToastManager } from './ToastManager.ts';
 import { WorldInspectionCard } from './WorldInspectionCard.ts';
 import { HUDView } from './HUDView.ts';
@@ -20,6 +27,7 @@ import { ProjectsModal } from './ProjectsModal.ts';
 import { AirshipModal } from './AirshipModal.ts';
 import { TransferModal } from './TransferModal.ts';
 import { SettingsModal } from './SettingsModal.ts';
+import { renderDockArt } from './dock-art.ts';
 
 export class UIManager {
   public activeModal: string | null = null;
@@ -42,6 +50,9 @@ export class UIManager {
     private contractSystem: ContractSystem,
     private upgradeSystem: UpgradeSystem,
     machineSystem: MachineSystem,
+    droneFleetSystem: DroneFleetSystem,
+    researchSystem: ResearchSystem,
+    endgameSystem: EndgameSystem,
     private progressionSystem: ProgressionSystem,
     private airshipSystem: AirshipSystem,
     private audioManager: AudioManager,
@@ -50,8 +61,8 @@ export class UIManager {
   ) {
     this.hudView = new HUDView(this.inventorySystem);
     this.merchantModal = new MerchantModal(this.inventorySystem, this.economySystem, this.contractSystem);
-    this.workshopModal = new WorkshopModal(this.inventorySystem, this.upgradeSystem, this.progressionSystem, machineSystem);
-    this.projectsModal = new ProjectsModal(this.inventorySystem, this.eventBus);
+    this.workshopModal = new WorkshopModal(this.inventorySystem, this.upgradeSystem, this.progressionSystem, machineSystem, researchSystem, droneFleetSystem);
+    this.projectsModal = new ProjectsModal(this.inventorySystem, this.eventBus, endgameSystem);
     this.airshipModal = new AirshipModal(this.inventorySystem, this.airshipSystem);
     this.transferModal = new TransferModal(this.saveService, this.eventBus);
     this.settingsModal = new SettingsModal(this.audioManager, this.eventBus);
@@ -63,10 +74,46 @@ export class UIManager {
     getStats: () => DerivedStats,
     onStartGame: () => void,
     onResetConfirmed: () => void,
-    onPayloadLoaded: (payload: SavePayload) => void
+    onPayloadLoaded: (payload: SavePayload) => void,
+    onCameraFollowChanged: (follow: boolean) => void
   ): void {
+    initResourceGuide();
     this.toastManager.init();
     this.inspectionCard.init();
+    renderDockArt();
+
+    const stall = document.querySelector<HTMLCanvasElement>('[data-ui-art="market"]')?.getContext('2d');
+    if (stall) drawMerchantStall(stall, 62, 89, {}, { scale: .96, shadow: false });
+
+    const bench = document.querySelector<HTMLCanvasElement>('[data-ui-art="workbench"]')?.getContext('2d');
+    const drawWorkshopArt = () => {
+      if (!bench) return;
+      bench.clearRect(0, 0, bench.canvas.width, bench.canvas.height);
+      drawWarehouse(bench, 62, 89, {}, { scale: .96, shadow: false });
+    };
+    drawWorkshopArt();
+    const drawWarehousePreviews = () => {
+      for (const art of ['classic', 'illustrated'] satisfies WarehouseArt[]) {
+        const preview = document.querySelector<HTMLCanvasElement>(`[data-warehouse-preview="${art}"]`)?.getContext('2d');
+        if (!preview) continue;
+        preview.clearRect(0, 0, preview.canvas.width, preview.canvas.height);
+        drawWarehouse(preview, 64, 94, {}, { art });
+      }
+    };
+    drawWarehousePreviews();
+    onWarehouseIllustrationLoad(() => {
+      drawWorkshopArt();
+      drawWarehousePreviews();
+    });
+
+    const airship = document.querySelector<HTMLCanvasElement>('[data-ui-art="airship"]')?.getContext('2d');
+    if (airship) {
+      airship.save();
+      airship.translate(64, 57);
+      airship.scale(.95, .95);
+      paintAirship(airship, 0);
+      airship.restore();
+    }
 
     // 1. Tela Inicial
     const btnStart = document.getElementById('btnStartGame');
@@ -86,6 +133,7 @@ export class UIManager {
           hud.classList.remove('hidden');
           hud.classList.add('flex');
         }
+        document.getElementById('gameCanvas')?.focus({ preventScroll: true });
       });
     }
 
@@ -96,19 +144,31 @@ export class UIManager {
       dock.querySelectorAll<HTMLButtonElement>('button[aria-controls]').forEach(button => {
         button.addEventListener('click', () => {
           const modalId = button.getAttribute('aria-controls');
+          if (modalId === 'modalWorkshop' && button.getAttribute('aria-expanded') === 'false') {
+            if (button.id === 'btnOpenUpgrades') this.workshopModal.activeUpgradeTab = 'tools';
+            this.openModal('modalWorkshop', getState, getPlayer, getStats, button);
+            return;
+          }
           if (modalId) this.toggleModal(modalId, getState, getPlayer, getStats, button);
         });
       });
 
-      const updateDockClearance = () => {
+      const bottom = dock.closest('.hud-bottom');
+      const status = bottom?.querySelector('.hud-travel');
+      const updateHudClearance = () => {
         const bounds = dock.getBoundingClientRect();
         if (bounds.height === 0) return;
-        const clearance = Math.ceil(hud.getBoundingClientRect().bottom - bounds.top) + 10;
-        hud.style.setProperty('--modal-dock-clearance', `${clearance}px`);
+        const hudBottom = hud.getBoundingClientRect().bottom;
+        hud.style.setProperty('--modal-dock-clearance', `${Math.ceil(hudBottom - bounds.top) + 10}px`);
+        const controlsTop = Math.min(bottom?.getBoundingClientRect().top ?? bounds.top,
+          status?.getBoundingClientRect().top ?? bounds.top);
+        hud.style.setProperty('--resource-clearance', `${Math.ceil(hudBottom - controlsTop) + 10}px`);
       };
-      const dockObserver = new ResizeObserver(updateDockClearance);
+      const dockObserver = new ResizeObserver(updateHudClearance);
       dockObserver.observe(dock);
-      window.addEventListener('resize', updateDockClearance);
+      if (bottom) dockObserver.observe(bottom);
+      if (status) dockObserver.observe(status);
+      window.addEventListener('resize', updateHudClearance);
       hud.addEventListener('keydown', event => this.wrapMenuFocus(event, dock));
     }
     document.getElementById('btnOpenSettings')?.addEventListener('click', () => this.toggleModal('modalSettings', getState, getPlayer, getStats));
@@ -147,7 +207,7 @@ export class UIManager {
 
     // 6. Inicializa Modais Especializados
     this.transferModal.init(getState, getPlayer, () => this.audioManager.settings, onPayloadLoaded);
-    this.settingsModal.init(onResetConfirmed);
+    this.settingsModal.init(onResetConfirmed, drawWorkshopArt, onCameraFollowChanged);
 
     // 7. Eventos do EventBus
     this.eventBus.on('ui:toast', (data: { message?: string }) => {
@@ -241,7 +301,7 @@ export class UIManager {
     } else if (modalId === 'modalWorkshop') {
       this.workshopModal.render(getState(), getPlayer());
     } else if (modalId === 'modalProjects') {
-      this.projectsModal.render(getState(), getPlayer());
+      this.projectsModal.open(getState(), getPlayer());
     } else if (modalId === 'modalAirship') {
       this.airshipModal.render(getState(), getPlayer(), getStats());
     } else if (modalId === 'modalTransfer') {
@@ -262,6 +322,7 @@ export class UIManager {
 
   private hideActiveModal(): void {
     if (!this.activeModal) return;
+    if (this.activeModal === 'modalSettings') this.settingsModal.dismissReset();
     const modal = document.getElementById(this.activeModal);
     modal?.classList.add('hidden');
     modal?.classList.remove('flex');
@@ -273,7 +334,11 @@ export class UIManager {
     document.querySelectorAll<HTMLElement>('.hud-top, #airshipFlightBanner, #touchControls, #worldInspectionCard, #btnDroneFarms')
       .forEach(element => { element.inert = open; });
     document.querySelectorAll('#hudDock button[aria-controls]').forEach(button => {
-      button.setAttribute('aria-expanded', String(button.getAttribute('aria-controls') === this.activeModal));
+      const controlsActiveModal = button.getAttribute('aria-controls') === this.activeModal;
+      const active = this.activeModal === 'modalWorkshop' && controlsActiveModal
+        ? button.id === (this.modalTrigger?.id === 'btnOpenUpgrades' ? 'btnOpenUpgrades' : 'btnOpenWorkshop')
+        : controlsActiveModal;
+      button.setAttribute('aria-expanded', String(active));
     });
   }
 
@@ -296,6 +361,8 @@ export class UIManager {
       this.workshopModal.refreshResources(state, player);
     } else if (this.activeModal === 'modalMerchant') {
       this.merchantModal.render(state, player, stats);
+    } else if (this.activeModal === 'modalProjects') {
+      this.projectsModal.refreshResources(state, player);
     }
   }
 
@@ -311,20 +378,13 @@ export class UIManager {
     this.hudView.update(state, player, stats);
     this.settingsModal.syncSliders();
 
-    const airBtn = document.getElementById('btnOpenAirship');
-    if (airBtn) {
-      if (state.builds.airshipDock?.built) {
-        airBtn.classList.remove('hidden');
-        airBtn.classList.add('flex');
-      } else {
-        airBtn.classList.add('hidden');
-        airBtn.classList.remove('flex');
-      }
-    }
+    document.getElementById('btnOpenAirship')?.classList.toggle('hidden', !state.builds.airshipDock?.built);
 
     // A compra pode alterar nível, custo e disponibilidade do upgrade selecionado.
     if (this.activeModal === 'modalWorkshop') {
       this.workshopModal.render(state, player);
+    } else if (this.activeModal === 'modalProjects') {
+      this.projectsModal.render(state, player);
     }
   }
 }

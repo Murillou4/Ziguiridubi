@@ -1,15 +1,8 @@
-#modalMerchant { --vale-panel-width: 43rem; }
-
 .merchant-header {
   display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 19px;
-  border-bottom: 1px solid var(--vale-line);
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
-
-.merchant-header h2 { font-size: clamp(1.16rem, 4.5vw, 1.65rem); font-weight: 700; }
+.merchant-header .vale-heading-art { width: 58px; height: auto; }
 .merchant-wallet, .merchant-reward > span, .merchant-action > span:last-child {
   display: inline-flex;
   align-items: center;
@@ -19,41 +12,13 @@
 }
 
 .merchant-wallet {
-  padding: 4px 8px;
-  border: 1px solid #94714b;
-  border-radius: 8px;
-  background: var(--vale-inset);
-  color: #edc996;
-  font-size: .87rem;
-  font-weight: 700;
+  padding: 5px 8px;
+  border: 1px solid var(--panel-header-edge);
+  border-radius: 2px;
+  background: var(--panel-header-shadow);
+  color: var(--panel-accent);
+  font: 700 .8rem var(--vale-numbers);
 }
-
-.merchant-tabs {
-  display: flex;
-  gap: 5px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--vale-line);
-  background: #30261e;
-}
-
-.merchant-tabs button {
-  min-height: 36px;
-  padding: 4px 16px;
-  border: 1px solid #61503d;
-  border-radius: 7px;
-  background: #332b23;
-  color: var(--vale-muted);
-  font-size: .87rem;
-  font-weight: 700;
-}
-
-.merchant-tabs button[aria-selected="true"] {
-  border-color: #ad8557;
-  background: #55402b;
-  color: #f1dab2;
-  box-shadow: inset 0 -2px 0 #c3965c;
-}
-.merchant-tabs button:hover { background: #483725; }
 .merchant-content { flex: 1 1 auto; }
 .merchant-content [hidden] { display: none; }
 
@@ -66,34 +31,28 @@
 }
 
 .merchant-stock-toolbar { margin-bottom: 10px; }
-.merchant-stock-toolbar h3, .merchant-contract h3 { font-size: .98rem; font-weight: 700; }
+.merchant-stock-toolbar h3, .merchant-contract h3 { font: 800 1.25rem/1.15 var(--vale-display); }
 .merchant-quiet {
   padding: 4px 1px;
-  color: #dfbc8b;
+  color: var(--panel-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
-  font-size: .76rem;
+  font-size: .85rem;
 }
 .merchant-quiet:hover { color: var(--vale-ink); }
-.merchant-sell-list, .merchant-contracts-list { display: grid; gap: 8px; }
-
-.merchant-sale, .merchant-contract {
-  border: 1px solid var(--vale-line);
-  border-radius: 9px;
-  background: var(--vale-light);
-}
-
+.merchant-sell-list { border-top: 1px solid var(--vale-line); }
 .merchant-sale {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 7px 12px;
-  padding: 9px 11px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--vale-line);
 }
 
 .merchant-item, .merchant-sale-actions { display: flex; align-items: center; gap: 8px; }
-.merchant-item h4 { font-size: .93rem; font-weight: 700; }
-.merchant-item p { color: var(--vale-muted); font-size: .75rem; }
+.merchant-item h4 { font-size: 1rem; font-weight: 700; }
+.merchant-item p { color: var(--vale-muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
 
 .merchant-action {
   display: inline-flex;
@@ -102,10 +61,9 @@
   gap: 5px;
   min-height: 35px;
   padding: 5px 9px;
-  border: 1px solid #94704d;
-  border-radius: 7px;
+  border: 1px solid transparent;
   color: var(--vale-ink);
-  font-size: .76rem;
+  font-size: .85rem;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -113,41 +71,66 @@
 
 .merchant-no-stock, .merchant-empty {
   color: var(--vale-muted);
-  font-size: .77rem;
+  font-size: .86rem;
 }
 
-.merchant-empty { padding: 16px 9px; text-align: center; background: var(--vale-inset); border-radius: 8px; }
+.merchant-empty { padding: 18px 0; }
 .merchant-surplus { justify-content: flex-start; padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--vale-line); }
 .merchant-reserves { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--vale-line); font-size: .75rem; }
 .merchant-reserves summary { width: fit-content; cursor: pointer; font-weight: 700; }
 .merchant-reserves p { margin: 6px 0 8px; color: var(--vale-muted); }
 .merchant-reserve-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 6px 12px; }
 .merchant-reserve-fields label { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.merchant-reserve-fields input { width: 5.5rem; padding: 5px 6px; border-radius: 6px; }
+.merchant-reserve-fields input { width: 5.5rem; padding: 5px 6px; border-radius: 2px; }
 
-.merchant-contract { padding: 11px 12px; }
-.merchant-reward { display: flex; gap: 7px; color: #efc78d; font-size: .75rem; font-weight: 700; }
-.merchant-reward > span { padding: 1px 6px; border-radius: 5px; background: var(--vale-inset); }
+.merchant-hunt-reputation, .merchant-hunt-progress { color: var(--vale-muted); font-size: .85rem; }
 
-.merchant-requirements { margin: 8px 0 0; font-size: .78rem; list-style: none; }
+.merchant-contract { display: grid; gap: 8px; }
+.merchant-hunt-reputation { padding: 9px 12px; border-left: 2px solid var(--panel-header-edge); background: var(--panel-nav); }
+.merchant-hunt-reputation strong { color: var(--panel-accent); }
+.merchant-reward { display: flex; flex-wrap: wrap; gap: 5px; color: var(--vale-brass); font-size: .75rem; font-weight: 700; }
+.merchant-reward > span { padding: 2px 5px; border: 1px solid var(--vale-line); border-radius: 3px; background: var(--panel-nav); }
+
+.merchant-requirements {
+  padding: 6px 8px;
+  border-radius: 2px;
+  background: var(--vale-inset);
+}
+.merchant-hunt-progress { padding-top: 6px; border-top: 1px solid var(--vale-line); }
+.merchant-requirements { font-size: .78rem; list-style: none; }
 .merchant-requirements li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 5em;
   align-items: center;
   gap: 5px 10px;
   padding-block: 4px;
-  border-top: 1px solid var(--vale-line);
 }
+.merchant-requirements li + li { border-top: 1px solid var(--vale-line); }
 .merchant-requirements li > :last-child { text-align: right; }
 .merchant-requirement-count { color: var(--vale-muted); font-variant-numeric: tabular-nums; }
-.merchant-contract > .merchant-action { margin-top: 8px; }
+.merchant-contract > .merchant-action { justify-self: start; }
+
+@media (width > 560px) {
+  .merchant-sell-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+    column-gap: 8px;
+  }
+  .merchant-sell-list > * { grid-column: 1 / -1; }
+  .merchant-sale { grid-template-columns: subgrid; column-gap: inherit; }
+  .merchant-sale-actions {
+    display: grid;
+    grid-column: 2 / -1;
+    grid-template-columns: subgrid;
+  }
+  .merchant-no-stock { grid-column: 2 / -1; justify-self: end; }
+}
 
 @media (max-width: 560px) {
-  .merchant-header { gap: 6px; padding: 11px 10px; }
+  .merchant-header { gap: 8px; }
+  .merchant-header .vale-heading-art { width: 32px; }
   .merchant-wallet { padding-inline: 5px; }
-  .merchant-tabs { padding: 6px 9px; }
   .merchant-tabs button { flex: 1; }
-  .merchant-content { padding: 10px; }
   .merchant-sale { grid-template-columns: minmax(0, 1fr); gap: 7px; }
   .merchant-sale-actions {
     display: grid;
@@ -163,4 +146,8 @@
     line-height: 1.2;
   }
   .merchant-requirements li { column-gap: 6px; }
+}
+
+@media (pointer: coarse) {
+  .merchant-action, .merchant-quiet { min-height: 44px; }
 }

@@ -1,7 +1,13 @@
+import { ENEMIES } from '../config/combat.ts';
+import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
 import { ResourceNode } from '../domain/types.ts';
 import type { TutorialCue } from '../domain/Tutorial.ts';
 import { getNearbyStation } from '../config/buildings.ts';
 import { GameRuntimeContext } from './GameContext.ts';
+import { getNearbyEndgameSite } from '../domain/Endgame.ts';
+import { getNearbyDroneCache } from '../domain/DroneFleet.ts';
+import { DRONE_SURVEYS } from '../config/droneFleet.ts';
+import type { EndgameObjectiveId } from '../domain/types.ts';
 
 /**
  * Converte intenções de teclado, mouse e touch em ações do jogo.
@@ -54,7 +60,7 @@ export class PlayerInteractionController {
     }
   }
 
-  triggerSwing(target?: ResourceNode): void {
+  triggerSwing(target?: ResourceNode, enemy?: EnemyEntity): void {
     const c = this.context;
     if (!c.getIsPlaying() || c.isModalOpen()) return;
 
@@ -66,6 +72,11 @@ export class PlayerInteractionController {
     if (!c.playerSystem.triggerSwing(player, stats)) return;
 
     c.audio.playSwing();
+    const combatHit = !target && c.combatSystem.swing(state, player, stats.reachRadius, stats.swingArc, enemy);
+    if (enemy) {
+      player.attackTarget = null;
+      return;
+    }
     let bestTargetScore = Infinity;
     let bestTarget: ResourceNode | null = null;
 
@@ -92,7 +103,7 @@ export class PlayerInteractionController {
           bestTarget = node;
           player.heldTool = node.type === 'tree' ? 'axe' : 'pickaxe';
         }
-        c.gatheringSystem.handleHitNode(node, state, stats);
+        c.gatheringSystem.handleHitNode(node, state, stats, !combatHit);
       }
     });
     player.attackTarget = bestTarget;
@@ -104,6 +115,14 @@ export class PlayerInteractionController {
 
     const state = c.getState();
     const player = c.getPlayer();
+    if (c.stormSystem?.reloadTower(state, player)) return;
+    const cache = getNearbyDroneCache(state, player.x, player.y);
+    if (cache && c.droneFleetSystem.claimCache(state, player, cache)) return;
+    const site = getNearbyEndgameSite(state, player.x, player.y);
+    if (site) {
+      this.openEndgameSite(site.id);
+      return;
+    }
 
     const nearbyBlueprint = c.buildingSystem.getNearbyBlueprint(player.x, player.y, state);
     if (nearbyBlueprint) {
@@ -117,8 +136,16 @@ export class PlayerInteractionController {
 
     const station = getNearbyStation(player.x, player.y, state);
     if (station) {
+      if (station.buildId === 'droneStation') c.ui.workshopModal.activeUpgradeTab = 'drones';
       c.ui.openModal(station.modal, () => c.getState(), () => c.getPlayer(), () => c.getStats());
     }
+  }
+
+  private openEndgameSite(id: EndgameObjectiveId): void {
+    const c = this.context;
+    c.ui.inspectionCard.hide();
+    c.ui.openModal('modalProjects', () => c.getState(), () => c.getPlayer(), () => c.getStats());
+    c.ui.projectsModal.focusEndgame(id);
   }
 
   handleCanvasClick(tutorial: TutorialCue | null = null): void {
@@ -140,11 +167,27 @@ export class PlayerInteractionController {
     const y = clickedMarker ? tutorial.y : mouse.worldY;
     player.facing = Math.atan2(y - player.y, x - player.x);
 
+    const cache = getNearbyDroneCache(state, x, y + 14);
+    if (cache) {
+      const target = DRONE_SURVEYS[cache];
+      if (Math.abs(x - target.x) < 32 && Math.abs(y + 10 - target.y) < 30) {
+        if (!c.droneFleetSystem.claimCache(state, player, cache)) player.moveTarget = { x: target.x, y: target.y };
+        return;
+      }
+    }
+
+    const site = getNearbyEndgameSite(state, x, y + 27);
+    if (site && Math.abs(x - site.x) < 46 && y >= site.y - 76 && y <= site.y + 22) {
+      if (getNearbyEndgameSite(state, player.x, player.y) === site) this.openEndgameSite(site.id);
+      else player.moveTarget = { x: site.x, y: site.y, range: 50 };
+      return;
+    }
+
     const action = tutorial?.action;
     const guidingMovement = action === 'walk' || action === 'pickup' || action === 'approach' || action === 'unload';
     if (tutorial && guidingMovement && Math.hypot(x - tutorial.x, y - tutorial.y) < 30 &&
         c.worldSystem.isPointWalkable(state, tutorial.x, tutorial.y)) {
-      player.moveTarget = { x: tutorial.x, y: tutorial.y };
+      player.moveTarget = { x: tutorial.x, y: tutorial.y, range: action === 'unload' ? 52 : undefined };
       return;
     }
     if (action === 'inspect' || action === 'deposit') {
@@ -157,6 +200,17 @@ export class PlayerInteractionController {
     }
 
     const stats = c.getStats();
+    const enemy = c.combatSystem.pickAt(x, y);
+    if (enemy) {
+      player.facing = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+      if (Math.hypot(enemy.x - player.x, enemy.y - player.y) <= stats.reachRadius + ENEMIES[enemy.kind].radius) {
+        player.moveTarget = null;
+        this.triggerSwing(undefined, enemy);
+      } else {
+        player.moveTarget = { x: enemy.x, y: enemy.y };
+      }
+      return;
+    }
     let clickedNode: ResourceNode | undefined;
     let bestClickScore = Infinity;
     for (const node of c.worldSystem.nodes) {

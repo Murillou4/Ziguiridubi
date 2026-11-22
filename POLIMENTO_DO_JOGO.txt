@@ -1,0 +1,129 @@
+﻿ZIGUIRIDUBI · POLIMENTO INTEGRAL
+Escopo e critérios da tarefa #29
+
+Objetivo
+
+Dar ao Vale uma identidade artesanal coerente do primeiro minuto à Ascensão.
+Cada tela deve ajudar o jogador a entender o que está acontecendo e o que pode
+fazer. Cada peça de arte deve pertencer à mesma perspectiva e ao mesmo mundo.
+
+Base da revisão
+
+A auditoria cobriu o ponto de entrada modular, o inventário de renderizadores,
+o HUD, as interfaces, o áudio, os controles e as configurações das nove fases.
+Foram feitas 30 capturas no Chromium, em desktop e celular emulado de 320 × 568.
+Elas incluem entrada, tutorial, sete modais, as duas abas do Mercador, as cinco
+ilhas e a praça à noite. As nove abas da Oficina foram abertas nos dois
+formatos. O conteúdo avançado foi aberto com estados de teste preenchidos
+para permitir comparação visual. Conta real, dispositivos físicos, combate
+completo, tempestade e expedições em tempo real ficam na validação da tarefa.
+
+Prioridades observadas
+
+P0 · Leitura e ações no celular. Os modais auditados couberam na tela e tiveram
+rolagem vertical. No recorte de 320 × 568, Projetos exibiu 4.462 px de conteúdo
+em uma área de 307 px e o Cais 2.531 px em 329 px. Dar destaque à próxima ação,
+às escolhas ativas e ao andamento, com navegação clara entre os demais blocos.
+
+P0 · Primeira jornada. Polir a entrada, a praça, o tutorial e o ciclo completo
+de andar, golpear, coletar, descarregar, depositar e construir a Serraria.
+Usar a praça como amostra de referência para arte, HUD e iluminação juntos.
+O armazém clássico é a referência padrão atual. Colocar alternativas em teste
+com comparação lado a lado e caminho simples para reverter.
+
+P1 · Coerência do mundo. As cinco ilhas têm paletas distintas, mas na visão
+afastada ainda repetem a silhueta retangular e a distribuição de enfeites.
+Dar identidade a cada região pela forma, relevo, vegetação e marcos. Juntar
+personagem ilustrado, recursos e construções à mesma escala de texturas,
+espessura de contorno, materiais e direção de luz.
+
+P2 · Situações raras e acabamento. Revisar o clima severo, os estados de
+recuperação, as expedições, as ameaças, o endgame e a Ascensão. São partes
+obrigatórias da entrega e entram depois que a referência visual estiver pronta.
+
+Roteiro de cobertura
+
+1. Entrada e conta. Revisar título, cenas de entrada, visitante, continuar
+   jornada, login, escolha entre partidas e feedback de sincronização e falha.
+   Passar também por Como jogar, Salvar e transferir, código e arquivo,
+   importação inválida, Áudio e opções e confirmação de reinício.
+
+2. HUD e controles. Revisar inventário, mochila, vida, recursos ganhos,
+   fase, objetivo rastreado, estado da automação, expedição, alertas,
+   notificações, atalhos, cursores, foco e prompts de interação. Conferir o
+   cartão de inspeção de obra, tutorial no chão, joystick, golpe, dash e
+   interação por toque, teclado, mouse e troca entre entradas.
+
+3. Mercador e Oficina. No Mercador, revisar venda unitária, total, filtro de
+   estoque vazio, reservas, excedentes, preço variável, contratos e reputação.
+   Manter preço e botões alinhados com valores de comprimentos diferentes.
+   Na Oficina, passar por Ferramentas, Capacidade, Eficiência, Pesquisas,
+   Automação, Drones, Especiais, Lendárias e Especialização. Cobrir compras,
+   requisitos, seleção de aba, lotes manuais, filas e estados desativados.
+   Preservar painéis escuros e opacos com o mapa visível ao redor.
+
+4. Projetos, Cais e progressão. Revisar lista, mapa, fases, acompanhamento,
+   observatório, jardim, estação de sinais, relíquias e melhorias permanentes.
+   No Cais, conferir partida segura ou arriscada, comparação de rota,
+   progresso, chegada, escolta, perda e recuperação de carga. Conferir as nove
+   fases, a escolha da Ascensão e a primeira jornada após o novo ciclo.
+
+5. Arquipélago e estruturas. Percorrer Clareira do Vale, Colina de Ferro,
+   Doca dos Ventos, Ilha de Cristal e Fronteira Etérea. Revisar solo, bordas,
+   penhascos, nuvens, vegetação, fauna, praças, acessos, pontes e marcos.
+   Passar por Mercador, armazém e todas as construções dos projetos, da Serraria
+   ao Farol, em fundação, obra parcial e funcionamento. Manter leitura da base,
+   colisão, encobrimento, área de interação, portas e passagens. Conferir dia,
+   amanhecer, entardecer, noite, chuva, vento e raio, incluindo alcance e
+   sombras do lampião. Verificar zoom perto, afastado e margens de ilha.
+
+6. Personagens, recursos e efeitos. Conferir o explorador e suas variantes nas
+   quatro direções, respiração com os pés no chão, caminhada, dash, golpe,
+   troca de ferramentas, lampião à frente e mochila vazia e cheia. Revisar cada
+   recurso em nó inteiro, danificado, esgotado, drop, ícone e recebimento no
+   armazém. Incluir todas as criaturas e chefes, ataques, aviso de alcance,
+   dano, desmaio, recuperação, drones de coleta e apoio, módulos, pesquisas
+   aéreas, dirigível, máquinas e estruturas de defesa. Dar a cada estado
+   animação, silhueta e efeitos que sejam reconhecíveis durante a ação.
+
+7. Som e resposta. Conferir música de dia e noite, ambiente, sons da
+   interface, ferramentas, impactos, gotas, raios, alertas, máquinas, drones,
+   dirigível e recompensas. Ajustar volume relativo, repetição e sincronização
+   com a ação. Conferir silenciar, retornar à aba e jogar sem áudio, com os
+   avisos importantes também visíveis.
+
+Padrão de arte
+
+Montar uma referência curta com imagens do próprio jogo, escala nativa,
+perspectiva, paleta, contorno, sombras e exemplos de madeira, pedra, pano e
+metal. Usar contraste e cor para leitura. Manter textura onde ela ajuda a
+reconhecer o material, controlar brilhos e tirar enfeites que competem com
+recursos, perigos e ações.
+
+Usar sprites em quadros ou peças separadas conforme a necessidade de cada
+animação. Ajustar origem, escala, enquadramento, máscara e camada em jogo.
+Conservar cada versão substituída até aprovar a comparação. Recortes, emendas,
+poses incoerentes, marcas sem função, texto desenhado com erro, luzes sem
+origem e detalhe que vira ruído na escala de jogo devem voltar para revisão.
+Aprovar o resultado montado e animado dentro do jogo.
+
+Como executar em loop
+
+Registrar cada tela, estado e família de assets em um inventário e decidir
+manter, ajustar ou refazer. Em cada rodada, capturar o antes, polir um grupo
+pequeno, testar na cena real, comparar o depois e anotar pendências. Começar
+pela praça e pela primeira jornada, aplicar o padrão às outras regiões e às
+interfaces avançadas, depois fechar a passagem completa de ponta a ponta.
+
+Condição de conclusão
+
+Cobrir cada item do inventário com registro de onde foi conferido. Guardar
+comparações nas cenas representativas e verificar animações em movimento.
+Validar todas as telas em desktop e celular compacto, com estados vazios,
+bloqueados, ativos, completos e de falha onde existirem. Verificar navegação
+por foco, alvos de toque, movimento reduzido, textos longos e números altos.
+Jogar do começo a um novo ciclo e repetir os pontos sensíveis com a noite,
+chuva e saves antigos. Comparar fluidez e custo dos assets antes e depois nos
+cenários mais cheios. Rodar build, testes unitários e E2E relevantes.
+Indicar quais verificações rodaram em emulação, em dispositivo físico, com
+conta real ou em emulador de nuvem, e registrar as que ficaram pendentes.

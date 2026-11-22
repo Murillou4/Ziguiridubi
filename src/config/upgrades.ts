@@ -1,11 +1,20 @@
 import { UpgradeCategoryDef, UpgradeDef } from '../domain/types.ts';
+import { LEGENDARY_UPGRADES } from './legendaryUpgrades.ts';
+
+export const BACKPACK_CAPACITIES = [10, 16, 28, 46, 70, 100] as const;
+
+export const AIRSHIP_RELIC_BONUSES = {
+  relicAncestralSail: 0.20,
+  relicAmberCompass: 0.20
+} as const;
 
 export const UPGRADE_CATEGORIES: UpgradeCategoryDef[] = [
   { id: 'tools',      label: 'Ferramentas',   icon: 'F' },
   { id: 'capacity',   label: 'Capacidade',    icon: 'C' },
   { id: 'efficiency', label: 'Eficiência',    icon: 'E' },
   { id: 'automation', label: 'Automação',     icon: 'A' },
-  { id: 'special',    label: 'Especiais',     icon: 'S' }
+  { id: 'special',    label: 'Especiais',     icon: 'S' },
+  { id: 'legendary',  label: 'Lendárias',     icon: 'L' }
 ];
 
 export const UPGRADES_DEF: UpgradeDef[] = [
@@ -83,7 +92,7 @@ export const UPGRADES_DEF: UpgradeDef[] = [
       { etherCryst: 4, gears: 8, coins: 580 }
     ],
     effectText: (lvl: number) => {
-      const caps = [10, 16, 24, 34, 46, 60];
+      const caps = BACKPACK_CAPACITIES;
       return `${caps[lvl]} → ${caps[lvl + 1]} espaços na mochila`;
     }
   },
@@ -244,11 +253,32 @@ export const UPGRADES_DEF: UpgradeDef[] = [
     id: 'relicCelestialCore',
     category: 'special',
     name: 'Relíquia: Coração Celeste',
-    desc: 'Artefato Supremo forjado com Relíquias da Cidadela Celeste. Dobra toda coleta manual e velocidade dos drones!',
+    desc: 'Forjado com uma Relíquia Ancestral. Dobra o rendimento base dos golpes, soma 50% da velocidade base aos drones e amplia a carga em 2 espaços.',
     maxLevel: 1,
     costs: [
       { relic: 1, etherCryst: 4, coins: 900 }
     ],
-    effectText: () => 'Maestria Suprema do Vale'
-  }
+    effectText: () => 'Libera as melhorias do dirigível em Especiais e os dois ramos de Lendárias.'
+  },
+  {
+    id: 'relicAncestralSail',
+    category: 'special',
+    name: 'Velame Ancestral',
+    desc: 'Velas encantadas que aceleram as próximas expedições do dirigível.',
+    maxLevel: 1,
+    requiresUpgrade: 'relicCelestialCore',
+    costs: [{ relic: 1, gears: 2 }],
+    effectText: () => `+${AIRSHIP_RELIC_BONUSES.relicAncestralSail * 100}% de velocidade de viagem`
+  },
+  {
+    id: 'relicAmberCompass',
+    category: 'special',
+    name: 'Bússola de Âmbar',
+    desc: 'Uma bússola que leva o dirigível a achados mais valiosos em cada expedição.',
+    maxLevel: 1,
+    requiresUpgrade: 'relicCelestialCore',
+    costs: [{ relic: 1, etherCryst: 2 }],
+    effectText: () => `+${AIRSHIP_RELIC_BONUSES.relicAmberCompass * 100}% de moedas por expedição`
+  },
+  ...LEGENDARY_UPGRADES
 ];

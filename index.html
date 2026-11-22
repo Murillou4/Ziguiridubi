@@ -7,7 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/src/ui/title-screen.css">
   <link rel="stylesheet" href="/src/ui/vale-ui.css">
   <link rel="stylesheet" href="/src/ui/merchant.css">
@@ -31,12 +31,12 @@
       height: 100%;
       overflow: hidden;
       background-color: #162a38;
-      font-family: 'Inter', sans-serif;
+      font-family: var(--vale-copy);
       color: #f4f1ea;
     }
 
     .font-display {
-      font-family: 'Fraunces', serif;
+      font-family: var(--vale-display);
     }
 
     canvas#gameCanvas {
@@ -79,22 +79,12 @@
     -webkit-overflow-scrolling: touch;
   }
   #upgradeTabs { flex: 0 0 auto; }
-  #upgradeList { min-height: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #upgradeList > * { min-width: 0; }
 
   @media (max-width: 640px) {
     #hudLayer [data-modal-backdrop] {
       --modal-edge: max(10px, env(safe-area-inset-top));
       padding-inline: 10px;
     }
-    #upgradeTabs { padding-inline: 12px; gap: 6px; }
-    #upgradeTabs button { min-height: 40px; }
-    #upgradeList {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 10px;
-      padding: 12px;
-    }
-    #upgradeList > * { padding: 14px; }
   }
 
   @media (max-height: 560px) {
@@ -108,14 +98,14 @@
 <body class="relative w-full h-full overflow-hidden">
 
   <!-- CANVAS PRINCIPAL DO MUNDO 2.5D -->
-  <canvas id="gameCanvas"></canvas>
+  <canvas id="gameCanvas" tabindex="-1" aria-label="Mundo de Ziguiridubi"></canvas>
 
   <section id="titleScreen" class="title-screen" aria-labelledby="gameTitle">
     <div class="title-layout">
-      <h1 id="gameTitle" class="font-display">Ziguiridubi</h1>
       <div class="title-actions">
+        <h1 id="gameTitle" class="font-display">Ziguiridubi</h1>
         <button id="btnStartGame" type="button" class="title-start">
-          <span id="btnStartLabel">Iniciar jornada</span>
+          <span id="btnStartLabel">Iniciar jornada</span><span class="title-start-arrow" aria-hidden="true"></span>
         </button>
         <div data-account-panel class="account-panel title-account" hidden></div>
       </div>
@@ -125,29 +115,16 @@
   <div id="hudLayer" class="fixed inset-0 z-20 pointer-events-none hidden flex-col justify-between">
     <div class="hud-top">
       <div class="hud-inventory pointer-events-auto">
-        <div id="resourceBar" class="hud-resources" aria-label="Recursos"></div>
-        <div class="hud-travel vale-chip">
-          <div class="hud-backpack" title="Capacidade da mochila">
-            <span class="hud-bag-icon" aria-hidden="true"></span>
-            <span id="backpackText">0/10</span>
-            <div class="hud-meter" aria-hidden="true"><div id="backpackFill"></div></div>
-          </div>
-          <div class="hud-dash" title="Dash a vapor [Shift]">
-            <span class="hud-spark" aria-hidden="true"></span>
-            <span id="hudDashStatus">Pronto</span>
-          </div>
-        </div>
+        <div id="resourceBar" class="hud-resources custom-scroll" role="group" aria-label="Recursos" tabindex="0"></div>
       </div>
 
       <div class="hud-objective-group pointer-events-auto">
-        <div class="hud-objective vale-chip">
+        <div id="hudObjective" class="hud-objective vale-chip" hidden>
           <div class="hud-objective-meta">
             <span id="phaseBadge">Fase 1 • Descoberta</span>
-            <span id="saveIndicator" class="opacity-0 transition-opacity duration-300">Salvo ✓</span>
           </div>
           <div id="objectiveTitle">Serraria Manual</div>
           <div id="objectiveDesc">Siga a seta dourada e aperte [E].</div>
-          <div id="cloudSaveStatus" class="cloud-save-status" hidden></div>
         </div>
         <div class="hud-tools">
           <button id="btnHowToPlay" type="button" class="hud-tool" title="Como jogar" aria-label="Como jogar">?</button>
@@ -155,9 +132,18 @@
             <img data-hud-resource-icon="gears" alt="" width="22" height="22">
           </button>
         </div>
+        <div class="hud-save-feedback">
+          <span id="saveIndicator" class="vale-chip opacity-0 transition-opacity duration-300">Salvo ✓</span>
+          <span id="cloudSaveStatus" class="vale-chip cloud-save-status" hidden></span>
+        </div>
       </div>
     </div>
 
+    <div id="stormNotice" class="storm-notice" hidden>
+      <strong data-storm-title role="status"></strong>
+      <span data-storm-clock></span>
+      <small data-storm-details></small>
+    </div>
     <div class="hud-bottom">
       <div id="airshipFlightBanner" class="hidden vale-chip items-center gap-3 px-3 py-2 pointer-events-auto">
         <div class="text-xs">
@@ -167,30 +153,73 @@
         <button id="btnCollectAirshipHud" type="button" class="hidden rounded-lg px-3 py-2 ui-fill-moss font-bold text-xs">Coletar</button>
       </div>
 
-      <button id="btnDroneFarms" type="button" role="switch" aria-labelledby="droneFarmsLabel"
-        aria-checked="true" class="machine-switch hud-drone-switch pointer-events-auto" hidden>
-        <span class="machine-switch-info">
-          <span id="droneFarmsLabel">Farms com drones</span>
-          <small id="droneFarmsStatus">Ligadas</small>
-        </span>
-        <span class="machine-switch-track" aria-hidden="true"></span>
-      </button>
-
-      <nav id="hudDock" class="hud-dock pointer-events-auto" aria-label="Atalhos da oficina">
-        <button id="btnOpenMerchant" type="button" class="hud-dock-button" aria-controls="modalMerchant" aria-expanded="false" title="Banca do Mercador e contratos [1]">
-          <img data-hud-resource-icon="coins" alt="" width="20" height="20"><span>Mercador</span>
+      <div class="hud-field-status">
+        <div class="hud-travel" role="group" aria-label="Estado do explorador">
+          <div class="hud-health hud-vital" aria-label="Vida" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <span class="hud-vital-label">
+              <svg class="hud-vital-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path d="M10 17 3.2 10.6C-1 6.4 4.5 1.4 10 5.5c5.5-4.1 11 0.9 6.8 5.1z" fill="#da8d7b"/>
+                <path d="M4.2 8.1q.6-2 2.8-2" fill="none" stroke="#ffe6c7"/>
+              </svg>
+              Vida
+            </span>
+            <span id="hudHealth">100/100</span>
+            <div class="hud-meter" aria-hidden="true"><div id="hudHealthFill"></div></div>
+          </div>
+          <div class="hud-backpack hud-vital" aria-label="Capacidade da mochila" role="meter" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0">
+            <span class="hud-vital-label">
+              <svg class="hud-vital-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path d="M7.5 5V3h5v2" fill="none" stroke="#ddba82"/>
+                <path d="M4 8q0-3 3-3h6q3 0 3 3v9H4z" fill="#b47b49"/>
+                <path d="M4.5 7.2h11L14 10H6zM7 12h6v3H7z" fill="#deb574"/>
+              </svg>
+              Mochila
+            </span>
+            <span id="backpackText">0/10</span>
+            <div class="hud-meter" aria-hidden="true"><div id="backpackFill"></div></div>
+          </div>
+          <div class="hud-dash hud-vital" title="Dash a vapor [Shift]">
+            <span class="hud-vital-label">
+              <svg class="hud-vital-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <path d="M11 2 4.5 11h4l-1 7 8-10h-4z" fill="#edc884"/>
+                <path d="m10.6 5-3 4h2" fill="none" stroke="#fff0cb"/>
+              </svg>
+              Dash
+            </span>
+            <span id="hudDashStatus">Pronto</span>
+            <div class="hud-meter" aria-hidden="true"><div id="hudDashFill"></div></div>
+          </div>
+        </div>
+        <button id="btnDroneFarms" type="button" role="switch" aria-labelledby="droneFarmsLabel"
+          aria-checked="true" class="machine-switch hud-drone-switch pointer-events-auto" hidden>
+          <span class="machine-switch-info">
+            <span id="droneFarmsLabel">Farms com drones</span>
+            <small id="droneFarmsStatus">Ligadas</small>
+          </span>
+          <span class="machine-switch-track" aria-hidden="true"></span>
         </button>
-        <button id="btnOpenWorkshop" type="button" class="hud-dock-button" aria-controls="modalWorkshop" aria-expanded="false" title="Bancada de melhorias [2 / Tab]">
-          <img data-hud-resource-icon="gears" alt="" width="20" height="20"><span>Melhorias</span>
+      </div>
+
+      <nav id="hudDock" class="hud-dock" aria-label="Atalhos do Vale">
+        <button id="btnOpenMerchant" type="button" class="hud-dock-button" aria-controls="modalMerchant" aria-expanded="false" title="Banca do Mercador e contratos [1]">
+          <canvas class="hud-dock-icon" data-dock-art="market" width="128" height="96" aria-hidden="true"></canvas>
+          <span>Mercador</span><kbd aria-hidden="true">1</kbd>
+        </button>
+        <button id="btnOpenWorkshop" type="button" class="hud-dock-button" aria-controls="modalWorkshop" aria-expanded="false" title="Bancada de melhorias [2]">
+          <canvas class="hud-dock-icon" data-dock-art="workshop" width="128" height="96" aria-hidden="true"></canvas>
+          <span>Oficina</span><kbd aria-hidden="true">2</kbd>
         </button>
         <button id="btnOpenProjects" type="button" class="hud-dock-button" aria-controls="modalProjects" aria-expanded="false" title="Projetos e mapa [3 / M]">
-          <img data-hud-resource-icon="blueprints" alt="" width="20" height="20"><span>Projetos</span>
+          <canvas class="hud-dock-icon" data-dock-art="projects" width="128" height="96" aria-hidden="true"></canvas>
+          <span>Projetos</span><kbd aria-hidden="true">3</kbd>
         </button>
         <button id="btnOpenAirship" type="button" class="hud-dock-button hidden" aria-controls="modalAirship" aria-expanded="false" title="Expedições do Cais do Dirigível [4]">
-          <img data-hud-resource-icon="steamCore" alt="" width="20" height="20"><span>Dirigível</span>
+          <canvas class="hud-dock-icon" data-dock-art="airship" width="128" height="96" aria-hidden="true"></canvas>
+          <span>Dirigível</span><kbd aria-hidden="true">4</kbd>
         </button>
-        <button id="btnOpenTransfer" type="button" class="hud-dock-button" aria-controls="modalTransfer" aria-expanded="false" title="Salvar ou transferir partida">
-          <span class="hud-save-icon" aria-hidden="true"></span><span>Salvar</span>
+        <button id="btnOpenUpgrades" type="button" class="hud-dock-button" aria-controls="modalWorkshop" aria-expanded="false" title="Melhorias de ferramentas, capacidade e eficiência">
+          <canvas class="hud-dock-icon" data-dock-art="tools" width="128" height="96" aria-hidden="true"></canvas>
+          <span>Melhorias</span>
         </button>
       </nav>
 
@@ -199,7 +228,7 @@
           <div id="touchJoystickKnob" class="pointer-events-none"></div>
         </div>
         <div class="hud-touch-actions pointer-events-auto">
-          <button id="touchBtnInteract" type="button" class="ui-fill-moss" aria-label="Interagir">E</button>
+          <button id="touchBtnInteract" type="button" class="ui-fill-moss" aria-label="Interagir">Usar</button>
           <button id="touchBtnDash" type="button" class="ui-fill-sky" aria-label="Dash a vapor"><span class="hud-spark" aria-hidden="true"></span></button>
           <button id="touchBtnHit" type="button" class="ui-fill-honey" aria-label="Golpear"><span class="hud-mallet" aria-hidden="true"></span></button>
         </div>
@@ -218,7 +247,7 @@
     </aside>
 
   <!-- CARTÃO FLUTUANTE NO MUNDO PARA ZONAS AMARELAS E ESTAÇÕES -->
-  <div id="worldInspectionCard" class="fixed z-[25] hidden pointer-events-auto vale-panel rounded-2xl p-3.5 w-72 border-2 ui-edge-honey shadow-2xl transition-opacity duration-150">
+  <div id="worldInspectionCard" class="fixed z-[25] hidden pointer-events-auto vale-panel inspection-ticket transition-opacity duration-150">
     <div class="flex items-center justify-between gap-2 mb-1">
       <span id="wicBadge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ui-fill-sand ui-ink-honey">Zona de Projeto</span>
       <div class="flex items-center gap-3"><span id="wicProgressPct" class="text-[11px] font-bold ui-ink-honey">0%</span><button id="wicCloseBtn" type="button" aria-label="Fechar inspeção" class="ui-ink-honey text-lg leading-none">×</button></div>
@@ -239,8 +268,11 @@
   <!-- MODAL 1: BANCA DO MERCADOR & CONTRATOS DO VALE -->
   <div id="modalMerchant" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
     <div class="vale-panel merchant-panel flex flex-col overflow-hidden modal-enter" role="dialog" aria-labelledby="merchantTitle">
-      <div class="merchant-header">
-        <h2 id="merchantTitle" class="font-display">Banca do Mercador</h2>
+      <div class="vale-heading merchant-header">
+        <div class="vale-heading-title">
+          <canvas class="vale-heading-art" data-ui-art="market" width="128" height="96" aria-hidden="true"></canvas>
+          <h2 id="merchantTitle" class="font-display">Banca do Mercador</h2>
+        </div>
         <div id="merchantWallet" class="merchant-wallet">
           <span id="merchantCoinsDisplay">0</span>
           <span class="sr-only">moedas</span>
@@ -248,12 +280,12 @@
         <button type="button" data-close-modal aria-label="Fechar banca" class="vale-close">×</button>
       </div>
 
-      <div id="merchantTabs" class="merchant-tabs" role="tablist" aria-label="Operações da banca">
+      <div id="merchantTabs" class="vale-tabs merchant-tabs" role="tablist" aria-label="Operações da banca">
         <button id="merchantSellTab" type="button" role="tab" aria-selected="true" aria-controls="merchantSellView">Vender</button>
         <button id="merchantContractsTab" type="button" role="tab" aria-selected="false" aria-controls="merchantContractsView" tabindex="-1">Contratos</button>
       </div>
 
-      <div id="merchantContent" class="p-5 overflow-y-auto custom-scroll merchant-content">
+      <div id="merchantContent" class="vale-content overflow-y-auto custom-scroll merchant-content">
         <section id="merchantSellView" role="tabpanel" aria-labelledby="merchantSellTab">
           <div class="merchant-stock-toolbar">
             <h3>Seu estoque</h3>
@@ -282,44 +314,68 @@
   <!-- MODAL 2: BANCADA DE UPGRADES & ESPECIALIZAÇÃO -->
   <div id="modalWorkshop" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
     <div class="vale-panel w-full max-w-4xl max-h-[88vh] rounded-3xl flex flex-col overflow-hidden modal-enter" role="dialog" aria-labelledby="workshopTitle">
-      <div class="px-5 py-4 border-b ui-edge flex items-center justify-between gap-3">
-        <div>
-          <h2 id="workshopTitle" class="font-display text-xl sm:text-2xl font-bold ui-ink-sky flex items-center gap-2">
-             Bancada de Upgrades
-          </h2>
-          <p class="text-xs ui-ink-muted">Evolua ferramentas, mochila, máquinas, drones e sua especialização.</p>
+      <header class="vale-heading">
+        <div class="vale-heading-title">
+          <canvas class="vale-heading-art" data-ui-art="workbench" width="128" height="96" aria-hidden="true"></canvas>
+          <div>
+            <h2 id="workshopTitle" class="font-display">Bancada de melhorias</h2>
+          </div>
         </div>
-        <button type="button" data-close-modal aria-label="Fechar" class="w-9 h-9 rounded-xl ui-fill-light ui-hover-light ui-ink flex items-center justify-center cursor-pointer transition">✕</button>
-      </div>
+        <button type="button" data-close-modal aria-label="Fechar" class="vale-close">×</button>
+      </header>
 
-      <div id="upgradeTabs" class="px-5 pt-3 pb-2 border-b ui-edge flex items-center gap-1.5 overflow-x-auto custom-scroll"></div>
-      <div id="upgradeList" class="p-5 overflow-y-auto custom-scroll grid grid-cols-1 md:grid-cols-2 gap-3.5 flex-1"></div>
+      <div id="upgradeTabs" class="vale-tabs overflow-x-auto custom-scroll" aria-label="Categorias de melhorias"></div>
+      <div id="upgradeList" class="vale-content overflow-y-auto custom-scroll flex-1"></div>
     </div>
   </div>
 
   <!-- MODAL 3: PROJETOS AMARELOS & MAPA DO ARQUIPÉLAGO -->
   <div id="modalProjects" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
     <div class="vale-panel w-full max-w-4xl max-h-[88vh] rounded-3xl flex flex-col overflow-hidden modal-enter" role="dialog" aria-labelledby="projectsTitle">
-      <div class="px-5 py-4 border-b ui-edge flex items-center justify-between gap-3">
-        <div>
-          <h2 id="projectsTitle" class="font-display text-xl sm:text-2xl font-bold ui-ink-honey flex items-center gap-2">
-             Projetos Amarelos & Fases da Jornada
-          </h2>
-          <p class="text-xs ui-ink-muted">Clique em "Rastrear Projeto" para ativar uma seta guia dourada ao redor do seu personagem.</p>
+      <header class="vale-heading">
+        <div class="vale-heading-title">
+          <img class="vale-heading-art" data-hud-resource-icon="blueprints" alt="" width="48" height="48">
+          <div>
+            <h2 id="projectsTitle" class="font-display">Projetos do Vale</h2>
+            <p>Rastreie um projeto para marcar o caminho no mundo.</p>
+          </div>
         </div>
-        <button type="button" data-close-modal aria-label="Fechar" class="w-9 h-9 rounded-xl ui-fill-light ui-hover-light ui-ink flex items-center justify-center cursor-pointer transition">✕</button>
-      </div>
+        <button type="button" data-close-modal aria-label="Fechar" class="vale-close">×</button>
+      </header>
 
-      <div class="p-5 overflow-y-auto custom-scroll space-y-6 flex-1">
-        <div>
-          <h3 class="text-xs font-bold uppercase tracking-wider ui-ink-honey mb-3">Construções & Pontes (Zonas Amarelas)</h3>
-          <div id="projectsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-        </div>
+      <nav id="projectsSections" class="vale-tabs overflow-x-auto custom-scroll" aria-label="Seções de Projetos">
+        <button type="button" aria-controls="buildProjects">Construções</button>
+        <button type="button" aria-controls="mapProjects">Mapa</button>
+        <button type="button" aria-controls="phaseProjects">Fases</button>
+        <button type="button" aria-controls="endgameProjects" hidden>Objetivos</button>
+        <button type="button" aria-controls="ascensionProjects" hidden>Ascensão</button>
+        <button type="button" aria-controls="bestiaryProjects">Bestiário</button>
+      </nav>
+      <div class="vale-content projects-layout overflow-y-auto custom-scroll flex-1">
+          <section id="endgameProjects" aria-labelledby="endgameProjectsTitle" hidden>
+            <h3 id="endgameProjectsTitle" class="project-section-title">Objetivos do Vale</h3>
+            <div id="endgameProjectsList" class="grid grid-cols-1 lg:grid-cols-2 gap-2"></div>
+          </section>
+          <section id="buildProjects" aria-labelledby="buildProjectsTitle">
+            <h3 id="buildProjectsTitle" class="project-section-title">Construções e pontes</h3>
+            <div id="projectsGrid"></div>
+          </section>
 
-        <div>
-          <h3 class="text-xs font-bold uppercase tracking-wider ui-ink-sky mb-3">6 Fases de Evolução</h3>
-          <div id="phasesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
-        </div>
+          <section id="ascensionProjects" hidden></section>
+
+          <section id="bestiaryProjects" aria-labelledby="bestiaryTitle" hidden>
+            <h3 id="bestiaryTitle" class="project-section-title">Bestiário do Vale</h3>
+            <div id="bestiaryList" class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3"></div>
+          </section>
+
+        <section id="mapProjects" aria-labelledby="mapProjectsTitle" hidden>
+          <h3 id="mapProjectsTitle" class="project-section-title">Arquipélago</h3>
+          <ol id="islandMap" class="island-map"></ol>
+        </section>
+        <section id="phaseProjects" aria-labelledby="phasesTitle" hidden>
+          <h3 id="phasesTitle" class="project-section-title">Fases da jornada</h3>
+          <ol id="phasesGrid"></ol>
+        </section>
       </div>
     </div>
   </div>
@@ -327,21 +383,23 @@
   <!-- MODAL 4: PAINEL DO CAIS DO DIRIGÍVEL -->
   <div id="modalAirship" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
     <div class="vale-panel w-full max-w-4xl max-h-[88vh] rounded-3xl flex flex-col overflow-hidden modal-enter border ui-edge-moss" role="dialog" aria-labelledby="airshipTitle">
-      <div class="px-5 py-4 border-b ui-edge flex items-center justify-between gap-3 ui-fill-moss">
-        <div>
-          <h2 id="airshipTitle" class="font-display text-xl sm:text-2xl font-bold ui-ink-moss flex items-center gap-2">
-             Cais do Dirigível — Expedições Aéreas
-          </h2>
-          <p class="text-xs ui-ink mt-0.5">
-            Envie cargas processadas em expedições aéreas para ganhar grandes quantias de Moedas, Cristais Etéreos e Relíquias Raras.
-          </p>
+      <header class="vale-heading">
+        <div class="vale-heading-title">
+          <canvas class="vale-heading-art" data-ui-art="airship" width="128" height="96" aria-hidden="true"></canvas>
+          <div>
+            <h2 id="airshipTitle" class="font-display">Cais do Dirigível</h2>
+          </div>
         </div>
-        <button type="button" data-close-modal aria-label="Fechar" class="w-9 h-9 rounded-xl ui-fill-light ui-hover-light ui-ink flex items-center justify-center cursor-pointer transition">✕</button>
-      </div>
+        <button type="button" data-close-modal aria-label="Fechar" class="vale-close">×</button>
+      </header>
 
-      <div class="p-5 overflow-y-auto custom-scroll space-y-5 flex-1">
-        <div id="airshipStatusBox" class="rounded-2xl p-4 ui-fill-light border ui-edge flex flex-col sm:flex-row items-center justify-between gap-3"></div>
-        <div id="airshipRoutesGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+      <div class="vale-content overflow-y-auto custom-scroll space-y-4 flex-1">
+        <div id="airshipStatusBox" class="route-status"></div>
+        <div id="airshipRouteNavigation" class="route-navigation">
+          <label for="airshipRouteJump">Destino</label>
+          <select id="airshipRouteJump"><option value="">Ir para uma rota</option></select>
+        </div>
+        <div id="airshipRoutesGrid"></div>
       </div>
     </div>
   </div>
@@ -349,27 +407,27 @@
   <!-- MODAL 5: SALVAR / TRANSFERIR PROGRESSO ENTRE NAVEGADORES -->
   <div id="modalTransfer" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
     <div class="vale-panel w-full max-w-2xl max-h-[90vh] rounded-3xl flex flex-col overflow-hidden modal-enter border ui-edge-moss" role="dialog" aria-labelledby="transferTitle">
-      <div class="px-5 py-4 border-b ui-edge flex items-center justify-between">
-        <div>
-          <h2 id="transferTitle" class="font-display text-xl font-bold ui-ink-moss flex items-center gap-2">
-             Salvar & Transferir Progresso
-          </h2>
-          <p class="text-xs ui-ink-muted">Leve sua oficina para outro navegador ou computador via Código ou Arquivo JSON.</p>
+      <header class="vale-heading">
+        <div class="vale-heading-title">
+          <span class="hud-save-icon" aria-hidden="true"></span>
+          <div>
+            <h2 id="transferTitle" class="font-display">Salvar e transferir</h2>
+          </div>
         </div>
-        <button type="button" data-close-modal aria-label="Fechar" class="w-9 h-9 rounded-xl ui-fill-light ui-hover-light ui-ink flex items-center justify-center cursor-pointer transition">✕</button>
-      </div>
+        <button type="button" data-close-modal aria-label="Fechar" class="vale-close">×</button>
+      </header>
 
-      <div class="p-5 overflow-y-auto custom-scroll space-y-5">
+      <div class="vale-content transfer-content overflow-y-auto custom-scroll">
         <div data-account-panel class="account-panel" hidden></div>
-        <div class="rounded-2xl p-4 ui-fill-light border ui-edge space-y-3">
+        <div class="transfer-section space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold uppercase tracking-wider ui-ink-honey">Exportar Progresso Atual</h3>
+            <h3 class="form-heading">Exportar partida</h3>
             <button id="btnSaveNowTransfer" class="px-3 py-1 rounded-lg ui-fill-moss ui-hover-moss ui-ink text-xs font-semibold cursor-pointer">
               Salvar Localmente
             </button>
           </div>
-          <p class="text-xs ui-ink-muted">Copie o código abaixo para colar em outro navegador, ou baixe um arquivo de backup:</p>
-          <textarea id="exportCodeBox" readonly rows="3" class="w-full rounded-xl ui-fill-light border ui-edge p-2.5 text-[11px] font-mono ui-ink-honey vale-input"></textarea>
+          <p class="text-xs ui-ink-muted">Copie o código ou baixe um arquivo de backup.</p>
+          <textarea id="exportCodeBox" readonly rows="3" aria-label="Seu código de progresso" class="w-full rounded-xl ui-fill-light border ui-edge p-2.5 text-[11px] font-mono ui-ink-honey vale-input"></textarea>
           <div class="flex flex-wrap items-center gap-2.5">
             <button id="btnCopyExportCode" class="px-4 py-2 rounded-xl ui-fill-honey ui-hover-honey ui-ink font-bold text-xs cursor-pointer transition active:scale-95">
                Copiar Código
@@ -381,8 +439,8 @@
           </div>
         </div>
 
-        <div class="rounded-2xl p-4 ui-fill-light border ui-edge space-y-3">
-          <h3 class="text-xs font-bold uppercase tracking-wider ui-ink-sky">Importar Progresso de Outro Navegador</h3>
+        <div class="transfer-section space-y-3">
+          <h3 class="form-heading"><label for="importCodeBox">Importar partida</label></h3>
           <p class="text-xs ui-ink-muted">Cole um código começando com <code class="ui-ink-honey">ODV1_</code> ou selecione um arquivo <code class="ui-ink-honey">.json</code>:</p>
           <textarea id="importCodeBox" rows="3" placeholder="Cole aqui o código ODV1_..." class="w-full rounded-xl ui-fill-light border ui-edge p-2.5 text-[11px] font-mono ui-ink vale-input"></textarea>
           <div class="flex flex-wrap items-center gap-2.5">
@@ -394,7 +452,7 @@
               <input id="importJsonFileInput" type="file" accept=".json,application/json" class="hidden" />
             </label>
           </div>
-          <div id="importFeedbackMsg" class="hidden text-xs font-semibold"></div>
+          <div id="importFeedbackMsg" role="status" class="hidden text-xs font-semibold"></div>
         </div>
       </div>
     </div>
@@ -402,50 +460,55 @@
 
   <!-- MODAL 6: [?] COMO JOGAR -->
   <div id="modalHowToPlay" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
-    <div class="vale-panel w-full max-w-2xl rounded-3xl flex flex-col overflow-hidden modal-enter border ui-edge-honey" role="dialog" aria-labelledby="helpTitle">
-      <div class="px-5 py-4 border-b ui-edge flex items-center justify-between">
-        <h2 id="helpTitle" class="font-display text-xl font-bold ui-ink-honey flex items-center gap-2">
-           Como Jogar — Guia Rápido do Vale
-        </h2>
-        <button type="button" data-close-modal aria-label="Fechar" class="w-9 h-9 rounded-xl ui-fill-light ui-hover-light ui-ink flex items-center justify-center cursor-pointer transition">✕</button>
-      </div>
+    <div class="vale-panel w-full max-w-2xl max-h-[90dvh] rounded-3xl flex flex-col overflow-hidden modal-enter border ui-edge-honey" role="dialog" aria-labelledby="helpTitle">
+      <header class="vale-heading">
+        <h2 id="helpTitle" class="font-display">Como jogar</h2>
+        <button type="button" data-close-modal aria-label="Fechar" class="vale-close">×</button>
+      </header>
 
-      <div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-        <div class="rounded-2xl p-4 ui-fill-light border ui-edge space-y-1.5">
-          <div class="text-lg">1.  Coletar no Ritmo Crítico</div>
+      <div class="vale-content field-guide overflow-y-auto custom-scroll">
+        <section class="guide-section">
+          <h3>Coletar no ritmo</h3>
           <p class="ui-ink-muted leading-relaxed">
             Use <strong>WASD / Setas</strong> (ou clique no chão) para andar e <strong>Espaço / Clique</strong> para golpear árvores e rochas. Acerte quando o anel branco alinhar com o <strong>anel dourado</strong> para ganhar recursos extras!
           </p>
           <p class="ui-ink-muted leading-relaxed">
-            Use a <strong>rodinha do mouse</strong> para ajustar o zoom, segure o <strong>botão do meio</strong> e arraste para mover a câmera. Pressione <strong>Home</strong> para voltar a seguir o personagem.
+            Use a <strong>rodinha do mouse</strong> para ajustar o zoom. Desative <strong>Seguir o jogador</strong> nas opções para mover a câmera com o <strong>botão do meio</strong>. Pressione <strong>Home</strong> para centralizar a câmera no personagem.
           </p>
-        </div>
+        </section>
 
-        <div class="rounded-2xl p-4 ui-fill-light border ui-edge space-y-1.5">
-          <div class="text-lg">2.  Processar nas Máquinas</div>
+        <section class="guide-section">
+          <h3>Processar materiais</h3>
           <p class="ui-ink-muted leading-relaxed">
             Aproxime-se das máquinas construídas (Serraria, Fornalha, Oficina) para transformar recursos brutos em <strong>Tábuas, Lingotes e Engrenagens</strong> muito mais valiosos.
           </p>
-        </div>
+        </section>
 
-        <div class="rounded-2xl p-4 ui-fill-light border ui-edge-honey space-y-1.5">
-          <div class="text-lg ui-ink-honey">3.  Vender por Moedas</div>
+        <section class="guide-section">
+          <h3>Vender e entregar contratos</h3>
           <p class="ui-ink-muted leading-relaxed">
             Vá até a <strong>Banca do Mercador</strong> (toldo listrado dourado no centro da ilha) e pressione <strong>[E]</strong> para vender itens diretamente ou cumprir <strong>Contratos do Vale</strong> por muitas Moedas.
           </p>
-        </div>
+        </section>
 
-        <div class="rounded-2xl p-4 ui-fill-light border ui-edge-honey space-y-1.5">
-          <div class="text-lg ui-ink-honey">4.  Construir Zonas Amarelas</div>
+        <section class="guide-section">
+          <h3>Construir</h3>
           <p class="ui-ink-muted leading-relaxed">
             Aproxime-se de uma <strong>área tracejada em amarelo</strong> e pressione <strong>[E]</strong> para ver os recursos necessários. Pressione <strong>[E]</strong> novamente ou use o botão do cartão para depositar materiais e construir!
           </p>
-        </div>
+        </section>
+
+        <section class="guide-section">
+          <h3>Combater e esquivar</h3>
+          <p class="ui-ink-muted leading-relaxed">
+            Mire na criatura e use <strong>Espaço / Clique</strong> ou <strong>Golpear</strong> no toque. Use <strong>Shift / Dash</strong> para esquivar ao ver o círculo de ataque. Se desmaiar, você retorna ao armazém e pode recolher os itens que caíram.
+          </p>
+        </section>
       </div>
 
       <div class="px-5 pb-5 flex justify-end">
         <button data-close-modal class="px-6 py-2.5 rounded-xl ui-fill-honey ui-hover-honey ui-ink font-bold text-xs cursor-pointer">
-          Entendi, Vamos Explorar!
+          Voltar ao jogo
         </button>
       </div>
     </div>
@@ -454,12 +517,12 @@
   <!-- MODAL 7: ÁUDIO & OPÇÕES -->
   <div id="modalSettings" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
     <div class="vale-panel settings-panel flex flex-col overflow-hidden modal-enter" role="dialog" aria-labelledby="settingsTitle">
-      <div class="settings-header">
+      <div class="vale-heading">
         <h2 id="settingsTitle" class="font-display">Áudio e opções</h2>
         <button type="button" data-close-modal class="vale-close" aria-label="Fechar opções">×</button>
       </div>
 
-      <div class="p-5 settings-content">
+      <div class="vale-content settings-content overflow-y-auto custom-scroll">
         <div class="settings-mixer">
           <div class="volume-channel">
             <span class="volume-mark volume-mark-master" aria-hidden="true"></span>
@@ -491,9 +554,32 @@
           </div>
         </div>
 
+        <label class="settings-camera-follow">
+          <span>Seguir o jogador</span>
+          <input id="cameraFollowToggle" type="checkbox" checked>
+        </label>
+
+        <div class="settings-warehouse-art">
+          <label for="warehouseArtSelect">Visual do armazém</label>
+          <select id="warehouseArtSelect">
+            <option value="classic">Clássico</option>
+            <option value="illustrated">Ilustrado</option>
+          </select>
+          <div class="warehouse-previews">
+            <figure>
+              <canvas data-warehouse-preview="classic" width="128" height="104" aria-hidden="true"></canvas>
+              <figcaption>Clássico</figcaption>
+            </figure>
+            <figure>
+              <canvas data-warehouse-preview="illustrated" width="128" height="104" aria-hidden="true"></canvas>
+              <figcaption>Ilustrado</figcaption>
+            </figure>
+          </div>
+        </div>
+
         <div class="settings-actions">
-          <button id="btnOpenTransferFromSettings" type="button" class="rounded-lg px-4 py-2 ui-fill-moss font-semibold text-xs">Transferir partida</button>
-          <button id="btnResetAsk" type="button" class="rounded-lg px-4 py-2 ui-fill-clay ui-ink-clay font-semibold text-xs">Reiniciar jogo</button>
+          <button id="btnOpenTransferFromSettings" type="button" class="rounded-lg px-4 py-2 ui-fill-moss font-semibold text-xs">Salvar e transferir</button>
+          <button id="btnResetAsk" type="button" class="rounded-lg px-4 py-2 ui-fill-clay ui-ink-clay font-semibold text-xs" aria-expanded="false" aria-controls="resetConfirmBox">Reiniciar jogo</button>
         </div>
 
         <div id="resetConfirmBox" class="hidden p-3.5 rounded-xl ui-fill-clay ui-ink-clay border ui-edge-clay text-xs space-y-2.5">

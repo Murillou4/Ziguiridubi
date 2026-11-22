@@ -1,23 +1,7 @@
-/* ============================================================
- * world-props.ts
- * Props do mundo: Banca do Mercador e Armazém & Upgrades.
- *
- * Tudo é desenhado por código com a API Canvas 2D (sem imagens,
- * sem bibliotecas). Estilo cartoon, visão 3/4, luz vinda do canto
- * superior esquerdo.
- *
- * Convenções:
- * - (x, y) = centro da base, no contato com o chão. Todo o desenho é
- *   feito em coordenadas locais com origem nesse ponto (y negativo = cima).
- * - state.time é em segundos. near e active vão de 0 a 1.
- * - Cada função faz ctx.save()/ctx.restore(); nada vaza para o contexto.
- * - Sem alocações por frame: nada de arrays, objetos, Path2D ou gradientes
- *   dentro do desenho (as listas de cores e posições são constantes).
- * ============================================================ */
+import { paint } from './illustration.ts';
+import { drawIllustratedWarehouse, getWarehouseArt, type WarehouseArt } from './warehouse-art.ts';
 
 export interface PropState {
-  time: number;
-  near?: number;
   active?: number;
 }
 
@@ -26,528 +10,117 @@ export interface DrawOptions {
   shadow?: boolean;
 }
 
-const TAU = Math.PI * 2;
-
-/* Paleta. Cada forma usa 2 ou 3 tons; contornos são um tom mais escuro da própria cor. */
-const COR = {
-  sombra: '#2a1a0a',
-  madeiraEscura: '#6b3f1d',
-  madeiraMedia: '#8f5a2c',
-  madeiraClara: '#c28a4c',
-  madeiraBrilho: '#e3aa66',
-  madeiraSombra: '#4f2c14',
-  madeiraContorno: '#3e2210',
-  bauMedio: '#9a5f2f',
-  bauClaro: '#b87a3e',
-  bauEscuro: '#744520',
-  ferro: '#7d8d9a',
-  ferroClaro: '#aebcc7',
-  ferroEscuro: '#34434f',
-  rebite: '#dfe6ec',
-  ouro: '#f0b43a',
-  ouroClaro: '#ffe27a',
-  ouroEscuro: '#9a6410',
-  latao: '#c9a25a',
-  aco: '#b4bfc8',
-  acoEscuro: '#4d5a66',
-  acoBrilho: '#f4fbff',
-  laranja: '#f28a2e',
-  laranjaEscuro: '#b5561a',
-  creme: '#fff4da',
-  amarelo: '#ffc640',
-  brilho: '#ffd36a',
-  brilhoForte: '#fff3b0',
-  saco: '#b98846',
-  sacoEscuro: '#8c5f2a',
-  sacoClaro: '#e2b77a',
-  frasco: '#3f8fcf',
-  frascoClaro: '#9fd6f5',
-  cortica: '#c9a06a',
-  folha: '#5cb85c',
-  maca: '#e8453c',
-  laranjaFruta: '#ff9f2e',
-  cesto: '#d9a25a',
-  cestoClaro: '#f0c27a',
-  cestoEscuro: '#8a5a22',
-  bolsoPano: '#c99a3a',
-  prato: '#d8c08a',
-  interiorBau: '#2b1408',
-} as const;
-
-/* Faixas do toldo: laranja, creme e amarelo, em sequência. */
-const CORES_TOLDO: readonly string[] = [
-  COR.laranja, COR.creme, COR.amarelo, COR.laranja, COR.creme, COR.amarelo,
-];
-
-/* Posições fixas das sparkles (constantes: nada é alocado no loop). */
-const SPARK_MOEDA_X: readonly number[] = [-12, 12, -14];
-const SPARK_MOEDA_Y: readonly number[] = [-88, -92, -80];
-const SPARK_BAU_X: readonly number[] = [-12, 2, 13];
-
-/* ------------------------------------------------------------
- * Utilitários
- * ------------------------------------------------------------ */
-
 function limitar01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-/* Parte fracionária de v (para ciclos periódicos). */
-function fracao(v: number): number {
-  return v - Math.floor(v);
-}
-
-/* Caminho de retângulo com cantos arredondados (evita roundRect para compatibilidade). */
-function caminhoRetangulo(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-): void {
-  const raio = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + raio, y);
-  ctx.arcTo(x + w, y, x + w, y + h, raio);
-  ctx.arcTo(x + w, y + h, x, y + h, raio);
-  ctx.arcTo(x, y + h, x, y, raio);
-  ctx.arcTo(x, y, x + w, y, raio);
-  ctx.closePath();
-}
-
-/* Sombra de contato: elipse escura e translúcida no chão. */
 function sombraDeContato(
   ctx: CanvasRenderingContext2D,
   cx: number,
   rx: number,
   ry: number,
   cy: number,
-  alfa: number,
+  alpha: number,
 ): void {
-  ctx.globalAlpha = alfa;
-  ctx.fillStyle = COR.sombra;
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#2a1a0a';
   ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 }
 
-/* Sparkle: cruz fina de luz que aparece e some (alfa controlado pelo chamador). */
-function brilho4(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  alfa: number,
-): void {
-  if (alfa <= 0.01) return;
-  ctx.globalAlpha = alfa;
-  ctx.strokeStyle = COR.brilhoForte;
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(x - r, y);
-  ctx.lineTo(x + r, y);
-  ctx.moveTo(x, y - r);
-  ctx.lineTo(x, y + r);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
+function drawMarketShell(ctx: CanvasRenderingContext2D, active: number): void {
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#493527';
+  paint(ctx, 'M-42 -8 H37 L52 -16 V-7 L37 1 H-42Z', '#887866');
+  paint(ctx, 'M36 -8 L51 -16 V-60 L36 -52Z', '#937256');
+  paint(ctx, 'M-39 -54 H37 V-8 H-39Z', '#c8a37b');
+
+  ctx.strokeStyle = '#77563e';
+  ctx.lineWidth = .85;
+  paint(ctx, 'M-38 -46 H36 M-38 -39 H36 M-39 -15 H36 M39 -42 L50 -48 M39 -34 L50 -40 M39 -26 L50 -32 M39 -18 L50 -24', 'transparent');
+  paint(ctx, 'M42 -38 L48 -41 V-28 L42 -25Z', '#513f31');
+  paint(ctx, 'M43 -37 L47 -39 V-29 L43 -27Z', active > .5 ? '#ecc681' : '#777c68', false);
+  paint(ctx, 'M45 -38 V-28 M42 -32 L48 -35', 'transparent');
+  ctx.strokeStyle = '#655747';
+  paint(ctx, 'M-40 -4 H37 L50 -11 M-28 -7 V-4 M-14 -4 V0 M2 -7 V-4 M17 -4 V0 M30 -7 V-4', 'transparent');
+
+  ctx.strokeStyle = '#523627';
+  ctx.lineWidth = 1.1;
+  paint(ctx, 'M-39 -52 H-34 V-8 H-39Z M32 -52 H37 V-8 H32Z', '#8d5d3e');
+  ctx.fillStyle = '#b9875a';
+  ctx.fillRect(-38, -50, 1.5, 39);
+  ctx.fillRect(33, -50, 1.5, 39);
 }
 
-/*
- * Moeda com aro escuro, face dourada e brilho no aro (luz de cima-esquerda).
- * cosseno (-1..1) simula o giro no próprio eixo: a largura varia com |cos|.
- */
-function moeda(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  raio: number,
-  cosseno: number,
-  simbolo: boolean,
-): void {
-  const rx = Math.max(1.2, raio * Math.abs(cosseno));
+function drawMarketRoof(ctx: CanvasRenderingContext2D): void {
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#59382e';
+  paint(ctx, 'M24 -83 H36 L55 -60 L41 -52Z', '#7d483b');
+  paint(ctx, 'M-29 -83 H25 L44 -55 H-49Z', '#ad654e');
+  ctx.lineWidth = .9;
+  ctx.strokeStyle = '#884b3b';
+  paint(ctx, 'M-35 -75 H30 M-40 -68 H35 M-45 -61 H40 M-20 -81 L-23 -76 M-5 -81 L-6 -76 M11 -81 L12 -76 M-29 -74 L-32 -69 M-13 -74 L-15 -69 M3 -74 V-69 M19 -74 L21 -69 M-21 -67 L-24 -62 M-5 -67 L-6 -62 M11 -67 L12 -62 M26 -67 L29 -62 M-32 -60 L-35 -56 M-15 -60 L-17 -56 M1 -60 V-56 M17 -60 L18 -56 M32 -60 L35 -56', 'transparent');
+  ctx.strokeStyle = '#d78c68';
+  paint(ctx, 'M-28 -81 H23 M-37 -67 H33 M-42 -60 H38', 'transparent');
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = '#59382e';
+  paint(ctx, 'M-49 -56 H44 L55 -61 L54 -57 L44 -51 H-48Z', '#8a4f3d');
 
-  ctx.fillStyle = COR.ouroEscuro;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, raio, 0, 0, TAU);
-  ctx.fill();
-
-  ctx.fillStyle = COR.ouro;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, rx * 0.8, raio * 0.8, 0, 0, TAU);
-  ctx.fill();
-
-  // brilho do aro
-  ctx.fillStyle = COR.ouroClaro;
-  ctx.beginPath();
-  ctx.ellipse(cx - rx * 0.3, cy - raio * 0.3, rx * 0.35, raio * 0.3, 0, 0, TAU);
-  ctx.fill();
-
-  // símbolo no centro (só quando a moeda está de frente o bastante para ler)
-  if (simbolo && Math.abs(cosseno) > 0.45) {
-    ctx.fillStyle = COR.ouroEscuro;
-    ctx.font = 'bold 8px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('$', cx, cy + 0.5);
-  }
+  // Placa de madeira com uma balança gravada.
+  ctx.lineWidth = 1;
+  paint(ctx, 'M-14 -53 H11 L14 -50 V-41 H-17 V-50Z', '#6d4832');
+  ctx.strokeStyle = '#ebc38b';
+  paint(ctx, 'M-2 -50 V-44 M-6 -44 H2 M-10 -48 H6 M-10 -48 L-13 -44 H-7Z M6 -48 L3 -44 H9Z', 'transparent');
 }
 
-/* ------------------------------------------------------------
- * BANCA DO MERCADOR
- * ------------------------------------------------------------ */
-
-/* Caminho de uma faixa do toldo: retângulo + barra inferior em semicírculo (festão). */
-function desenhaFaixa(ctx: CanvasRenderingContext2D, k: number, dx: number): void {
-  const x0 = -36 + k * 12 + dx;
-  ctx.beginPath();
-  ctx.moveTo(x0, -66);
-  ctx.lineTo(x0 + 12, -66);
-  ctx.lineTo(x0 + 12, -56);
-  ctx.arc(x0 + 6, -56, 6, 0, Math.PI, false);
-  ctx.closePath();
-}
-
-/* Toldo: seis faixas com festão arredondado, reflexo e dobra sob a travessa. */
-function desenhaToldo(ctx: CanvasRenderingContext2D, dx: number): void {
-  ctx.lineWidth = 0.7;
-  ctx.strokeStyle = COR.laranjaEscuro;
-  for (let k = 0; k < 6; k++) {
-    desenhaFaixa(ctx, k, dx);
-    ctx.fillStyle = CORES_TOLDO[k];
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // reflexo claro no lado esquerdo de cada faixa
-  ctx.globalAlpha = 0.4;
-  ctx.fillStyle = '#ffffff';
-  for (let k = 0; k < 6; k++) {
-    ctx.fillRect(-36 + k * 12 + 1.5 + dx, -64, 1.2, 6.5);
-  }
-
-  // sombra da dobra sob a travessa
-  ctx.globalAlpha = 0.25;
-  ctx.fillStyle = COR.sombra;
-  ctx.fillRect(-36 + dx, -66, 72, 2.5);
-  ctx.globalAlpha = 1;
-}
-
-/* Poste de madeira com veio, prego e luz de um lado. */
-function desenhaPoste(ctx: CanvasRenderingContext2D, cx: number): void {
-  ctx.fillStyle = COR.madeiraMedia;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.9;
-  caminhoRetangulo(ctx, cx - 2.5, -74, 5, 49, 1.5);
-  ctx.fill();
-  ctx.stroke();
-
-  // luz no lado esquerdo
-  ctx.fillStyle = COR.madeiraBrilho;
-  ctx.fillRect(cx - 2, -72, 1, 45);
-
-  // veio
-  ctx.strokeStyle = COR.madeiraSombra;
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(cx + 1, -66);
-  ctx.lineTo(cx + 0.6, -48);
-  ctx.moveTo(cx + 1.4, -40);
-  ctx.lineTo(cx + 1, -30);
-  ctx.stroke();
-
-  // pregos visíveis abaixo do toldo
-  ctx.fillStyle = COR.rebite;
-  ctx.beginPath();
-  ctx.arc(cx, -46, 0.9, 0, TAU);
-  ctx.arc(cx, -34, 0.9, 0, TAU);
-  ctx.fill();
-}
-
-/* Travessa de madeira no topo, ligando os postes. */
-function desenhaTravessa(ctx: CanvasRenderingContext2D): void {
-  ctx.fillStyle = COR.madeiraMedia;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.9;
-  caminhoRetangulo(ctx, -34, -74, 68, 7, 2.5);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = COR.madeiraBrilho;
-  ctx.fillRect(-32, -73, 64, 1.2);
-}
-
-/* Frente e tampo do balcão, com placa de moeda e tábuas com veio. */
-function desenhaBalcao(ctx: CanvasRenderingContext2D): void {
-  // frente
-  ctx.fillStyle = COR.madeiraEscura;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.9;
-  caminhoRetangulo(ctx, -30, -26, 60, 22, 3);
-  ctx.fill();
-  ctx.stroke();
-
-  // luz lateral esquerda
-  ctx.fillStyle = COR.madeiraMedia;
-  ctx.fillRect(-29, -24, 2, 18);
-
-  // tábuas verticais
-  ctx.strokeStyle = COR.madeiraSombra;
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(-14, -25);
-  ctx.lineTo(-14, -5);
-  ctx.moveTo(4, -25);
-  ctx.lineTo(4, -5);
-  ctx.moveTo(20, -25);
-  ctx.lineTo(20, -5);
-  ctx.stroke();
-
-  // placa pequena com ícone de moeda (sem texto)
-  ctx.fillStyle = COR.ouro;
-  ctx.strokeStyle = COR.ouroEscuro;
-  ctx.lineWidth = 0.7;
-  caminhoRetangulo(ctx, -6.5, -20, 13, 9, 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = COR.ouroClaro;
-  ctx.beginPath();
-  ctx.arc(0, -15.5, 2.8, 0, TAU);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(0, -15.5, 2.8, 0, TAU);
-  ctx.stroke();
-
-  // tampo mais claro
-  ctx.fillStyle = COR.madeiraClara;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.9;
-  caminhoRetangulo(ctx, -33, -31, 66, 7, 2.5);
-  ctx.fill();
-  ctx.stroke();
-
-  // brilho do tampo e veio
-  ctx.fillStyle = COR.madeiraBrilho;
-  ctx.fillRect(-31, -30, 62, 1.2);
-  ctx.strokeStyle = COR.madeiraMedia;
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(-26, -27);
-  ctx.lineTo(-2, -27.5);
-  ctx.moveTo(8, -26.5);
-  ctx.lineTo(28, -27);
-  ctx.stroke();
-}
-
-/* Fruta com brilho pequeno no canto superior esquerdo. */
-function desenhaFruta(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  cor: string,
-): void {
-  ctx.fillStyle = cor;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, TAU);
-  ctx.fill();
-  ctx.globalAlpha = 0.55;
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(x - r * 0.4, y - r * 0.4, r * 0.28, 0, TAU);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-}
-
-/* Prato de balança: bojo em curva, dois tons. */
-function desenhaPrato(ctx: CanvasRenderingContext2D, cx: number): void {
-  ctx.fillStyle = COR.prato;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  ctx.moveTo(cx - 4, -35.5);
-  ctx.lineTo(cx + 4, -35.5);
-  ctx.quadraticCurveTo(cx + 3, -31.5, cx, -31.5);
-  ctx.quadraticCurveTo(cx - 3, -31.5, cx - 4, -35.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
-/* Mercadorias sobre o tampo: cesto com frutas, saquinho de moedas, frasco e balança. */
-function desenhaMercadorias(ctx: CanvasRenderingContext2D): void {
-  // cesto
-  ctx.fillStyle = COR.cesto;
-  ctx.strokeStyle = COR.cestoEscuro;
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(-27, -31);
-  ctx.lineTo(-15, -31);
-  ctx.lineTo(-16, -25);
-  ctx.quadraticCurveTo(-21, -24, -26, -25);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // trama e aro
-  ctx.strokeStyle = COR.cestoEscuro;
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(-25.5, -28);
-  ctx.lineTo(-16.5, -28);
-  ctx.stroke();
-  ctx.fillStyle = COR.cestoClaro;
-  ctx.fillRect(-27.5, -31.8, 13, 1.4);
-
-  // frutas
-  desenhaFruta(ctx, -23, -34.5, 3.2, COR.maca);
-  desenhaFruta(ctx, -18.5, -35.5, 3.2, COR.laranjaFruta);
-  desenhaFruta(ctx, -14, -34, 2.8, COR.folha);
-
-  // saquinho de moedas
-  ctx.fillStyle = COR.bolsoPano;
-  ctx.strokeStyle = COR.cestoEscuro;
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  ctx.ellipse(-9, -35, 4.8, 4.6, 0, 0, TAU);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = COR.ouroClaro;
-  ctx.beginPath();
-  ctx.ellipse(-10.8, -36.5, 1.5, 1.8, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = COR.madeiraSombra;
-  ctx.fillRect(-10.5, -40.5, 3, 1.8);
-
-  // frasco
-  ctx.fillStyle = COR.frasco;
-  ctx.strokeStyle = COR.ferroEscuro;
-  ctx.lineWidth = 0.7;
-  caminhoRetangulo(ctx, -3, -40, 4.5, 9, 1.8);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = COR.frascoClaro;
-  ctx.fillRect(-2.4, -38.5, 0.9, 5);
-  ctx.fillStyle = COR.cortica;
-  ctx.fillRect(-2.2, -44, 2.9, 4);
-
-  // balança de pratos
-  ctx.fillStyle = COR.madeiraClara;
-  ctx.fillRect(16, -45, 2, 14);
-  ctx.fillStyle = COR.madeiraSombra;
-  ctx.fillRect(12, -32.5, 10, 1.6);
-  ctx.strokeStyle = COR.latao;
+function drawMarketCounter(ctx: CanvasRenderingContext2D, active: number): void {
+  ctx.strokeStyle = '#4b3326';
   ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(8, -41);
-  ctx.lineTo(25, -41);
-  ctx.stroke();
-  ctx.lineWidth = 0.6;
-  ctx.strokeStyle = COR.ferroEscuro;
-  ctx.beginPath();
-  ctx.moveTo(8, -41);
-  ctx.lineTo(4, -35.5);
-  ctx.moveTo(8, -41);
-  ctx.lineTo(12, -35.5);
-  ctx.moveTo(25, -41);
-  ctx.lineTo(21, -35.5);
-  ctx.moveTo(25, -41);
-  ctx.lineTo(29, -35.5);
-  ctx.stroke();
-  desenhaPrato(ctx, 8);
-  desenhaPrato(ctx, 25);
-  ctx.fillStyle = COR.ouro;
-  ctx.beginPath();
-  ctx.arc(17, -41, 1.2, 0, TAU);
-  ctx.fill();
+  paint(ctx, 'M-33 -38 H31 V-19 H-33Z', active > .5 ? '#976744' : '#634732');
+
+  ctx.strokeStyle = '#503626';
+  ctx.lineWidth = .9;
+  paint(ctx, 'M-30 -31 H28 V-29 H-30Z', '#a06d45');
+  paint(ctx, 'M-25 -34 V-38 H-21 V-34 L-19 -33 V-31 H-27 V-33Z', '#9ba287');
+  paint(ctx, 'M-16 -36 H-11 L-10 -31 H-17Z', '#c49a65');
+  paint(ctx, 'M9 -37 H15 V-31 H9Z M19 -35 H25 V-31 H19Z', '#b98453');
+
+  paint(ctx, 'M-29 -22 Q-34 -26 -28 -28 Q-25 -31 -22 -27 Q-18 -29 -16 -24 L-17 -21Z', '#bf794c');
+  paint(ctx, 'M-31 -24 H-16 L-18 -19 H-29Z', '#c99759');
+  paint(ctx, 'M10 -21 Q7 -23 10 -25 L10 -27 H15 V-25 Q18 -23 15 -21Z', '#cc9c6e');
+  paint(ctx, 'M19 -22 V-25 Q19 -28 22 -28 H24 Q27 -28 27 -25 V-22Z', '#69867c');
+
+  ctx.lineWidth = 1.2;
+  paint(ctx, 'M-34 -18 H31 V-8 H-34Z', '#986942');
+  ctx.lineWidth = .8;
+  paint(ctx, 'M-23 -17 V-8 M-11 -17 V-8 M1 -17 V-8 M13 -17 V-8 M24 -17 V-8', 'transparent');
+  ctx.lineWidth = 1.25;
+  paint(ctx, 'M-36 -21 H33 L35 -18 V-15 H-37 V-18Z', '#bd8b58');
+  ctx.strokeStyle = '#e2b47e';
+  paint(ctx, 'M-34 -18 H32', 'transparent');
 }
 
-/* Lanterninha pendurada no toldo; oscila (ang) e acompanha o balanço (dx). */
-function desenhaLanterna(
-  ctx: CanvasRenderingContext2D,
-  dx: number,
-  ang: number,
-  near: number,
-): void {
-  ctx.save();
-  ctx.translate(31 + dx, -50);
-  ctx.rotate(ang);
-
-  // corrente
-  ctx.strokeStyle = COR.ferroEscuro;
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(0, 4.5);
-  ctx.stroke();
-
-  // halo suave ao redor da janela
-  ctx.globalAlpha = 0.15 + 0.15 * near;
-  ctx.fillStyle = COR.brilho;
-  ctx.beginPath();
-  ctx.arc(0, 9, 5, 0, TAU);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // corpo de ferro
-  ctx.fillStyle = COR.ferro;
-  ctx.strokeStyle = COR.ferroEscuro;
-  ctx.lineWidth = 0.7;
-  caminhoRetangulo(ctx, -3, 4.5, 6, 9, 1.5);
-  ctx.fill();
-  ctx.stroke();
-
-  // janela quente
-  ctx.fillStyle = COR.ouroClaro;
-  ctx.fillRect(-1.8, 6.5, 3.6, 5);
-
-  // tampa superior
-  ctx.fillStyle = COR.ferroEscuro;
-  ctx.beginPath();
-  ctx.moveTo(-3.8, 4.5);
-  ctx.lineTo(3.8, 4.5);
-  ctx.lineTo(1.6, 2.5);
-  ctx.lineTo(-1.6, 2.5);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
+function drawMarketAwning(ctx: CanvasRenderingContext2D): void {
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#744932';
+  paint(ctx, 'M-37 -42 H35 L40 -34 V-30 Q36 -26 31 -30 Q27 -26 22 -30 Q17 -26 12 -30 Q7 -26 2 -30 Q-3 -26 -8 -30 Q-13 -26 -18 -30 Q-23 -26 -28 -30 Q-33 -26 -38 -30 Q-43 -27 -47 -31 V-34Z', '#d8ac72');
+  paint(ctx, 'M-28 -42 H-17 L-18 -30 Q-23 -26 -28 -30Z M-8 -42 H3 L2 -30 Q-3 -26 -8 -30Z M12 -42 H23 L22 -30 Q17 -26 12 -30Z M32 -42 H35 L40 -34 V-30 Q36 -26 31 -30Z', '#a65f48', false);
+  ctx.strokeStyle = '#e9c795';
+  ctx.lineWidth = .9;
+  paint(ctx, 'M-39 -39 H33', 'transparent');
 }
 
-/* Moeda grande flutuando acima do toldo, girando no eixo e com sparkles. */
-function desenhaMoedaFlutuante(
-  ctx: CanvasRenderingContext2D,
-  t: number,
-  near: number,
-): void {
-  const cosseno = Math.cos(t * 2.2);
-  const cy = -84 + Math.sin(t * 2.5) * 1.2;
-  moeda(ctx, 0, cy, 7, cosseno, true);
-
-  // perto: sparkles mais intensos e maiores
-  const intensidade = 0.5 + 0.5 * near;
-  const raio = 1.5 + 1.2 * near;
-  for (let i = 0; i < 3; i++) {
-    const p = fracao(t * 0.45 + i * 0.37);
-    brilho4(ctx, SPARK_MOEDA_X[i], SPARK_MOEDA_Y[i], raio, Math.sin(p * Math.PI) * intensidade);
-  }
+function drawMarketBarrel(ctx: CanvasRenderingContext2D): void {
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#5a3c28';
+  paint(ctx, 'M-49 -17 Q-43 -20 -37 -17 Q-34 -11 -37 -5 Q-43 -2 -49 -5 Q-51 -11 -49 -17Z', '#9e7045');
+  paint(ctx, 'M-49 -17 Q-43 -20 -37 -17 Q-43 -14 -49 -17Z', '#d0a371');
+  ctx.strokeStyle = '#5e6459';
+  paint(ctx, 'M-49 -14 Q-43 -11 -36 -14 M-50 -8 Q-43 -5 -36 -8', 'transparent');
 }
 
-/* Ativo: 3 moedinhas saem do balcão, sobem e somem. */
-function desenhaMoedinhas(ctx: CanvasRenderingContext2D, t: number, ativo: number): void {
-  for (let i = 0; i < 3; i++) {
-    const p = fracao(t * 0.9 + i / 3);
-    const x = (i - 1) * 5 + Math.sin(p * TAU) * 1.2;
-    const y = -36 - p * 34;
-    ctx.globalAlpha = ativo * (1 - p);
-    moeda(ctx, x, y, 2.6, Math.cos(t * 6 + i), false);
-  }
-  ctx.globalAlpha = 1;
-}
-
-/*
- * Desenha a Banca do Mercador.
- * state.time: segundos. state.near: 0..1 (perto). state.active: 0..1 (loja aberta).
- */
 export function drawMerchantStall(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -555,45 +128,25 @@ export function drawMerchantStall(
   state: PropState,
   opts?: DrawOptions,
 ): void {
-  const s = Math.max(0.01, opts?.scale ?? 1);
-  const t = state.time;
-  const near = limitar01(state.near ?? 0);
-  const ativo = limitar01(state.active ?? 0);
+  const scale = Math.max(.01, opts?.scale ?? 1);
+  const active = limitar01(state.active ?? 0);
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(s, s);
+  ctx.scale(scale, scale);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // sombra de contato (no chão, antes do pulinho)
-  if (opts?.shadow ?? true) sombraDeContato(ctx, 0, 40, 9, -1, 0.3);
+  if (opts?.shadow ?? true) {
+    sombraDeContato(ctx, 3, 55, 12, -1, .19);
+    sombraDeContato(ctx, 2, 43, 6, -2, .27);
+  }
 
-  // "pulinho" de 1px quando perto
-  ctx.translate(0, -Math.round(near * Math.max(0, Math.sin(t * 4))));
-
-  // respiração: toldo ~1px em repouso (ciclo de 3s); balanço forte quando ativo
-  const balanco = Math.sin(t * 2.094) * 0.7 + Math.sin(t * 9) * 1.6 * ativo;
-  // lanterna oscila suavemente; mais agitada quando ativo
-  const oscLanterna = Math.sin(t * 2.4) * 0.07 + Math.sin(t * 9) * 0.1 * ativo;
-
-  desenhaPoste(ctx, -25.5);
-  desenhaPoste(ctx, 25.5);
-  desenhaBalcao(ctx);
-
-  // sombra projetada do toldo sobre o tampo
-  ctx.globalAlpha = 0.28;
-  ctx.fillStyle = COR.sombra;
-  ctx.fillRect(-33, -31, 66, 4.5);
-  ctx.globalAlpha = 1;
-
-  desenhaMercadorias(ctx);
-  desenhaTravessa(ctx);
-  desenhaToldo(ctx, balanco);
-  desenhaLanterna(ctx, balanco, oscLanterna, near);
-  desenhaMoedaFlutuante(ctx, t, near);
-  if (ativo > 0.02) desenhaMoedinhas(ctx, t, ativo);
-
+  drawMarketShell(ctx, active);
+  drawMarketRoof(ctx);
+  drawMarketCounter(ctx, active);
+  drawMarketAwning(ctx);
+  drawMarketBarrel(ctx);
   ctx.restore();
 }
 
@@ -601,296 +154,157 @@ export function drawMerchantStall(
  * ARMAZÉM & UPGRADES
  * ------------------------------------------------------------ */
 
-/* Cinta de ferro com rebites (usada no corpo e na tampa do baú). */
-function desenhaCinta(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  yTopo: number,
-  altura: number,
-): void {
-  ctx.fillStyle = COR.ferro;
-  ctx.strokeStyle = COR.ferroEscuro;
-  ctx.lineWidth = 0.7;
-  ctx.fillRect(cx - 1.7, yTopo, 3.4, altura);
-  ctx.strokeRect(cx - 1.7, yTopo, 3.4, altura);
-  ctx.fillStyle = COR.ferroClaro;
-  ctx.fillRect(cx - 1.4, yTopo, 0.9, altura);
-  ctx.fillStyle = COR.rebite;
-  ctx.beginPath();
-  ctx.arc(cx, yTopo + 4, 0.9, 0, TAU);
-  ctx.arc(cx, yTopo + altura - 4, 0.9, 0, TAU);
-  ctx.fill();
+export const WAREHOUSE_DOOR_OFFSET_Y = -17;
+
+function drawWarehouseShell(ctx: CanvasRenderingContext2D): void {
+  ctx.strokeStyle = '#4c3528';
+  ctx.lineWidth = 1.4;
+
+  // Fundação de pedra e parede lateral em perspectiva.
+  paint(ctx, 'M-42 -8 L36 -8 52 -17 52 -8 37 1 -42 1Z', '#887866');
+  paint(ctx, 'M36 -8 L51 -17 51 -48 36 -40Z', '#976b48');
+  paint(ctx, 'M-39 -8 V-40 L-3 -76 36 -42 V-8Z', '#d4a56d');
+  paint(ctx, 'M-38 -16 H35 V-8 H-38Z', '#a77b55', false);
+
+  ctx.strokeStyle = '#aa7b52';
+  ctx.lineWidth = .75;
+  paint(ctx, 'M-36 -33 H35 M-36 -25 H35 M-36 -17 H35 M-31 -46 H28 M-23 -54 H20 M-14 -62 H11', 'transparent');
+  ctx.strokeStyle = '#754d38';
+  paint(ctx, 'M38 -35 L49 -42 M38 -27 L49 -34 M38 -19 L49 -26', 'transparent');
+  ctx.strokeStyle = '#675948';
+  paint(ctx, 'M-41 -4 H36 L51 -13 M-31 -8 V-4 M-18 -4 V0 M-4 -8 V-4 M13 -4 V0 M29 -8 V-4', 'transparent');
+
+  // Vigas nas quinas, com uma face iluminada.
+  ctx.strokeStyle = '#533726';
+  ctx.lineWidth = 1.1;
+  paint(ctx, 'M-40 -41 H-35 V-7 H-40Z M32 -42 H37 V-7 H32Z', '#805334');
+  ctx.fillStyle = '#b78353';
+  ctx.fillRect(-39, -39, 1.5, 30);
+  ctx.fillRect(33, -39, 1.5, 30);
 }
 
-/* Sacola de provisões ao lado do baú (volume e quebra da silhueta). */
-function desenhaSaco(ctx: CanvasRenderingContext2D): void {
-  ctx.fillStyle = COR.saco;
-  ctx.strokeStyle = COR.sacoEscuro;
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.ellipse(-32, -9.5, 7, 7.5, 0, 0, TAU);
-  ctx.fill();
-  ctx.stroke();
+function drawWarehouseRoof(ctx: CanvasRenderingContext2D): void {
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#293d38';
+  paint(ctx, 'M-3 -77 L11 -86 55 -50 40 -39Z', '#4d7970');
 
-  // sombra no lado direito/baixo
-  ctx.globalAlpha = 0.6;
-  ctx.fillStyle = COR.sacoEscuro;
-  ctx.beginPath();
-  ctx.ellipse(-30.5, -7, 3.5, 4.8, 0, 0, TAU);
-  ctx.fill();
-  ctx.globalAlpha = 1;
+  // Fiadas desencontradas de telhas na água visível do telhado.
+  ctx.strokeStyle = '#34544d';
+  ctx.lineWidth = .95;
+  paint(ctx, 'M5 -70 L19 -79 M14 -62 L28 -71 M24 -54 L38 -63 M33 -46 L47 -56 M12 -74 L21 -67 M18 -75 L23 -71 M21 -66 L30 -58 M27 -67 L33 -62 M31 -58 L40 -51 M38 -59 L44 -54 M41 -51 L48 -45', 'transparent');
+  ctx.strokeStyle = '#77a092';
+  paint(ctx, 'M8 -69 L17 -75 M16 -61 L24 -66 M27 -54 L35 -59 M35 -46 L44 -52', 'transparent');
 
-  // brilho no lado esquerdo
-  ctx.fillStyle = COR.sacoClaro;
-  ctx.beginPath();
-  ctx.ellipse(-35, -12, 2, 2.8, 0.4, 0, TAU);
-  ctx.fill();
+  ctx.strokeStyle = '#293d38';
+  ctx.lineWidth = 1.5;
+  paint(ctx, 'M-48 -37 L-5 -79 0 -79 43 -40 39 -36 -3 -72 -43 -35Z', '#345951');
+  paint(ctx, 'M-5 -79 L10 -86 14 -83 0 -75Z', '#71998a');
+  ctx.strokeStyle = '#83aa9a';
+  ctx.lineWidth = 1.2;
+  paint(ctx, 'M-45 -38 L-4 -77 M3 -74 L40 -41', 'transparent');
 
-  // gargalo amarrado e cordão
-  ctx.fillStyle = COR.sacoEscuro;
-  caminhoRetangulo(ctx, -34, -18.5, 4, 2.5, 1);
-  ctx.fill();
-  ctx.strokeStyle = COR.madeiraSombra;
+  // Placa com pictograma de caixote.
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(-36, -16);
-  ctx.lineTo(-28, -16);
-  ctx.stroke();
+  ctx.strokeStyle = '#513823';
+  paint(ctx, 'M-9 -60 H9 L11 -57 V-48 H-11 V-57Z', '#765132');
+  ctx.strokeStyle = '#f3cb87';
+  paint(ctx, 'M-5 -56 H5 V-51 H-5Z M-5 -56 L5 -51 M5 -56 L-5 -51', 'transparent');
 }
 
-/* Engrenagem encostada na lateral do baú; gira devagar o tempo todo. */
-function desenhaEngrenagem(ctx: CanvasRenderingContext2D, t: number): void {
-  ctx.save();
-  ctx.translate(30, -10);
-  ctx.rotate(t * 0.9);
+function drawWarehouseDoor(ctx: CanvasRenderingContext2D, opening: number): void {
+  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = '#4a3123';
+  paint(ctx, 'M-19 -6 V-33 Q-19 -40 -12 -40 H12 Q19 -40 19 -33 V-6Z', '#775032');
 
-  // dentes (6): cada um é girado em 60° sobre o próprio centro
-  ctx.fillStyle = COR.ferro;
-  for (let k = 0; k < 6; k++) {
-    ctx.fillRect(-1.3, -7.2, 2.6, 3.4);
-    ctx.rotate(TAU / 6);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-16, -34, 32, 28);
+  ctx.clip();
+  ctx.fillStyle = '#35251c';
+  ctx.fillRect(-16, -34, 32, 28);
+  if (opening > 0) {
+    ctx.fillStyle = '#845331';
+    ctx.fillRect(-16, -32, 32, 24);
+    ctx.fillStyle = '#d49c5b';
+    ctx.fillRect(-16, -19, 32, 2);
+    ctx.fillRect(-16, -9, 32, 3);
+    ctx.fillStyle = '#bc8550';
+    ctx.fillRect(-12, -27, 8, 8);
+    ctx.fillRect(1, -25, 11, 6);
+    ctx.fillStyle = '#e5ae67';
+    ctx.fillRect(-12, -27, 8, 1.5);
+    ctx.fillRect(1, -25, 11, 1.5);
   }
 
-  // corpo
-  ctx.strokeStyle = COR.ferroEscuro;
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  ctx.arc(0, 0, 5, 0, TAU);
-  ctx.fill();
-  ctx.stroke();
-
-  // brilho superior esquerdo
-  ctx.strokeStyle = COR.ferroClaro;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(0, 0, 3.8, Math.PI * 1.05, Math.PI * 1.5);
-  ctx.stroke();
-
-  // furo central
-  ctx.fillStyle = COR.ferroEscuro;
-  ctx.beginPath();
-  ctx.arc(0, 0, 1.8, 0, TAU);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-/* Corpo do baú: pés, madeira com tábuas, luz e sombra laterais, cintas. */
-function desenhaCorpoBau(ctx: CanvasRenderingContext2D): void {
-  // pés
-  ctx.fillStyle = COR.bauEscuro;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.8;
-  caminhoRetangulo(ctx, -21, -5.5, 5, 4, 1);
-  ctx.fill();
-  ctx.stroke();
-  caminhoRetangulo(ctx, 16, -5.5, 5, 4, 1);
-  ctx.fill();
-  ctx.stroke();
-
-  // corpo
-  ctx.fillStyle = COR.bauMedio;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.9;
-  caminhoRetangulo(ctx, -24, -25, 48, 20, 3);
-  ctx.fill();
-  ctx.stroke();
-
-  // luz à esquerda e sombra à direita
-  ctx.fillStyle = COR.bauClaro;
-  ctx.fillRect(-23, -24, 2.5, 18);
-  ctx.fillStyle = COR.bauEscuro;
-  ctx.fillRect(20.5, -24, 3.5, 18);
-
-  // tábuas verticais e veio
-  ctx.strokeStyle = COR.madeiraSombra;
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(-8, -24);
-  ctx.lineTo(-8, -6);
-  ctx.moveTo(8, -24);
-  ctx.lineTo(8, -6);
-  ctx.stroke();
-  ctx.strokeStyle = COR.bauClaro;
-  ctx.beginPath();
-  ctx.moveTo(-20, -12);
-  ctx.lineTo(-12, -11.5);
-  ctx.moveTo(10, -20);
-  ctx.lineTo(18, -19.5);
-  ctx.moveTo(-4, -17);
-  ctx.lineTo(3, -17.5);
-  ctx.stroke();
-
-  // cintas de metal
-  desenhaCinta(ctx, -15, -25, 20);
-  desenhaCinta(ctx, 15, -25, 20);
-}
-
-/* Luz dourada saindo de dentro do baú quando aberto. */
-function desenhaLuzBau(
-  ctx: CanvasRenderingContext2D,
-  ativo: number,
-  lift: number,
-): void {
-  // interior escuro na abertura
-  ctx.fillStyle = COR.interiorBau;
-  ctx.fillRect(-21, -25 - lift, 42, lift + 1);
-
-  // luz dourada, com brilho que vaza pelas bordas
-  ctx.save();
-  ctx.globalAlpha = 0.9 * ativo;
-  ctx.fillStyle = COR.ouroClaro;
-  ctx.shadowColor = COR.brilho;
-  ctx.shadowBlur = 10 * ativo;
-  ctx.fillRect(-19, -25 - lift * 0.85, 38, lift * 0.85 + 0.5);
-  ctx.restore();
-}
-
-/* Tampa com cintas, lâmina de tábuas, e fechadura (com brilho ocasional). */
-function desenhaTampa(
-  ctx: CanvasRenderingContext2D,
-  t: number,
-  ativo: number,
-  lift: number,
-): void {
-  ctx.save();
-  // abertura: sobe (lift) e inclina em torno do centro da tampa (ângulo ∝ active)
-  ctx.translate(0, -lift);
-  ctx.translate(0, -32);
-  ctx.rotate(-ativo * 0.12);
-  ctx.translate(0, 32);
-
-  // corpo da tampa
-  ctx.fillStyle = COR.bauClaro;
-  ctx.strokeStyle = COR.madeiraContorno;
-  ctx.lineWidth = 0.9;
-  caminhoRetangulo(ctx, -25, -40, 50, 16, 7);
-  ctx.fill();
-  ctx.stroke();
-
-  // faixa de luz no topo
-  ctx.fillStyle = COR.madeiraBrilho;
-  caminhoRetangulo(ctx, -21, -38.5, 42, 2.5, 1.2);
-  ctx.fill();
-
-  // sombra na base da tampa
-  ctx.globalAlpha = 0.55;
-  ctx.fillStyle = COR.bauEscuro;
-  ctx.fillRect(-23, -27, 46, 3);
-  ctx.globalAlpha = 1;
-
-  // tábuas
-  ctx.strokeStyle = COR.madeiraSombra;
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(-8, -36);
-  ctx.lineTo(-8, -28);
-  ctx.moveTo(8, -36);
-  ctx.lineTo(8, -28);
-  ctx.stroke();
-
-  // cintas da tampa
-  desenhaCinta(ctx, -15, -40, 16);
-  desenhaCinta(ctx, 15, -40, 16);
-
-  // cantoneiras de ferro nos cantos superiores
-  ctx.fillStyle = COR.ferroEscuro;
-  ctx.fillRect(-25, -40, 3, 3);
-  ctx.fillRect(22, -40, 3, 3);
-
-  // cadeado dourado com fechadura
-  ctx.fillStyle = COR.ouro;
-  ctx.strokeStyle = COR.ouroEscuro;
-  ctx.lineWidth = 0.7;
-  caminhoRetangulo(ctx, -4, -36, 8, 9, 1.5);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = COR.ouroClaro;
-  ctx.fillRect(-3, -35.5, 2, 1);
-  ctx.fillStyle = COR.ouroEscuro;
-  ctx.beginPath();
-  ctx.arc(0, -32, 1.2, 0, TAU);
-  ctx.fill();
-  ctx.fillRect(-0.5, -31, 1, 2.5);
-
-  // brilho sutil no cadeado de tempos em tempos (a cada 4s)
-  const g = fracao(t / 4);
-  if (g < 0.15) brilho4(ctx, 2, -36.5, 2.2, (1 - g / 0.15) * 0.9);
-
-
-  ctx.restore();
-}
-
-/* Faíscas douradas saindo do baú aberto. */
-function desenhaFaiscasBau(ctx: CanvasRenderingContext2D, t: number, ativo: number): void {
-  for (let i = 0; i < 3; i++) {
-    const p = fracao(t * 0.7 + i * 0.33);
-    brilho4(ctx, SPARK_BAU_X[i], -44 - p * 8, 2.2, Math.sin(p * Math.PI) * ativo);
+  for (let side = -1; side <= 1; side += 2) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.translate(opening * 15, 0);
+    ctx.strokeStyle = '#593923';
+    ctx.lineWidth = 1;
+    paint(ctx, 'M0 -34 H16 V-6 H0Z', '#9b643b');
+    paint(ctx, 'M5 -33 V-6 M11 -33 V-6', 'transparent');
+    paint(ctx, 'M0 -31 H16 V-28 H0Z M0 -11 H16 V-8 H0Z M2 -28 L5 -28 15 -11 12 -11Z', '#bb874e');
+    ctx.fillStyle = '#e5bc72';
+    ctx.fillRect(2, -22, 1.6, 5);
+    ctx.restore();
   }
+  ctx.restore();
+
+  ctx.strokeStyle = '#513823';
+  ctx.lineWidth = 1;
+  paint(ctx, 'M-23 -10 H23 L27 -5 H-27Z', '#b7a088');
+  paint(ctx, 'M-27 -5 H27 V-2 H-27Z', '#85705d');
 }
 
-/*
- * Desenha o Armazém & Upgrades (baú com engrenagem).
- * state.time: segundos. state.near: 0..1 (perto). state.active: 0..1 (abre a tampa).
- */
+function drawWarehouseSupplies(ctx: CanvasRenderingContext2D, opening: number): void {
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#59412b';
+  paint(ctx, 'M-35 -5 V-20 L-29 -24 -18 -22 V-8 L-22 -4Z', '#956237');
+  paint(ctx, 'M-35 -20 L-29 -24 -18 -22 -23 -18Z', '#d6a067');
+  paint(ctx, 'M-35 -20 L-23 -18 V-4 L-35 -5Z', '#b9834b');
+  paint(ctx, 'M-35 -18 L-23 -6 M-23 -16 L-35 -7', 'transparent');
+
+  paint(ctx, 'M36 -6 C33 -8 34 -13 38 -17 L37 -20 44 -20 43 -17 C48 -14 49 -8 46 -6 Q41 -3 36 -6Z', '#c59960');
+  ctx.strokeStyle = '#e3b879';
+  paint(ctx, 'M38 -9 Q36 -12 39 -15', 'transparent');
+  ctx.strokeStyle = '#59412b';
+  paint(ctx, 'M38 -17 H44', 'transparent');
+
+  ctx.strokeStyle = '#533c28';
+  paint(ctx, 'M23 -35 V-38 H29 V-35 M22 -32 L24 -35 H28 L30 -32 V-25 H22Z', '#674b36');
+  ctx.fillStyle = opening > .1 ? '#ffe6a3' : '#e8b66c';
+  ctx.fillRect(24, -31, 4, 4);
+}
+
+/** Desenha o armazém com as portas abrindo durante a entrega. */
 export function drawWarehouse(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   state: PropState,
-  opts?: DrawOptions,
+  opts?: DrawOptions & { art?: WarehouseArt },
 ): void {
-  const s = Math.max(0.01, opts?.scale ?? 1);
-  const t = state.time;
-  const near = limitar01(state.near ?? 0);
-  const ativo = limitar01(state.active ?? 0);
+  const scale = Math.max(.01, opts?.scale ?? 1);
+  const opening = limitar01(state.active ?? 0);
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(s, s);
+  ctx.scale(scale, scale);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // sombra maior do conjunto + sombra de contato mais forte do baú
   if (opts?.shadow ?? true) {
-    sombraDeContato(ctx, 0, 42, 10, -1, 0.2);
-    sombraDeContato(ctx, 0, 30, 6.5, -1, 0.3);
-    sombraDeContato(ctx, -32, 9, 3, -1.5, 0.3);
+    sombraDeContato(ctx, 3, 55, 12, -1, .19);
+    sombraDeContato(ctx, 2, 43, 6, -2, .27);
   }
 
-  // "pulinho" de 1px quando perto
-  ctx.translate(0, -Math.round(near * Math.max(0, Math.sin(t * 4))));
-
-  // abertura da tampa: até 8px de subida
-  const lift = ativo * 8;
-
-  // ordem de profundidade interna: engrenagem e saco atrás, baú na frente
-  desenhaEngrenagem(ctx, t);
-  desenhaSaco(ctx);
-  desenhaCorpoBau(ctx);
-  if (ativo > 0.01) desenhaLuzBau(ctx, ativo, lift);
-  desenhaTampa(ctx, t, ativo, lift);
-  if (ativo > 0.02) desenhaFaiscasBau(ctx, t, ativo);
-
+  const art = opts?.art ?? getWarehouseArt();
+  if (art === 'classic' || !drawIllustratedWarehouse(ctx, opening)) {
+    drawWarehouseShell(ctx);
+    drawWarehouseRoof(ctx);
+    drawWarehouseDoor(ctx, opening);
+    drawWarehouseSupplies(ctx, opening);
+  }
   ctx.restore();
 }
