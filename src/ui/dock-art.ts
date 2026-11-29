@@ -1,4 +1,5 @@
 import { paintAirship } from '../rendering/airship-art.ts';
+import { paintDronePortrait } from '../rendering/DroneRenderer.ts';
 import { paint } from '../rendering/illustration.ts';
 
 function drawCoinPouch(ctx: CanvasRenderingContext2D): void {
@@ -63,6 +64,11 @@ const dockArt: Record<string, (ctx: CanvasRenderingContext2D) => void> = {
   airship: ctx => {
     ctx.translate(64, 61);
     paintAirship(ctx, 0);
+  },
+  drone: ctx => {
+    ctx.translate(66, 58);
+    ctx.scale(2.2, 2.2);
+    paintDronePortrait(ctx);
   },
   tools: drawTools
 };

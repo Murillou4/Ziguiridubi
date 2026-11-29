@@ -2,6 +2,7 @@ import { DerivedStats, GameState, PlayerState, ResourceId } from '../domain/type
 import { RESOURCES } from '../config/resources.ts';
 import { PHASES_INFO } from '../config/phases.ts';
 import { AIRSHIP_HAZARDS, AIRSHIP_ROUTES } from '../config/airshipRoutes.ts';
+import { countStoredFlights } from '../domain/Airship.ts';
 import { AIRSHIP_RELIC_BONUSES } from '../config/upgrades.ts';
 import { LEGENDARY_UPGRADES } from '../config/legendaryUpgrades.ts';
 import { endgameStage, getTrackedEndgameSite } from '../domain/Endgame.ts';
@@ -100,7 +101,7 @@ export class HUDView {
     if (droneSwitch.getAttribute('aria-checked') === String(enabled)) return;
     droneSwitch.setAttribute('aria-checked', String(enabled));
     const status = document.getElementById('droneFarmsStatus');
-    if (status) status.textContent = enabled ? 'Ligadas' : 'Pausadas';
+    if (status) status.textContent = enabled ? 'Ativas' : 'Pausadas';
   }
 
   updateStorm(state: GameState, event: StormDefenseSystem['event']): void {
@@ -319,9 +320,11 @@ export class HUDView {
     const airBtnHud = document.getElementById('btnCollectAirshipHud');
     if (!airBanner || !airBtnHud) return;
 
-    if (air.activeRouteId) {
+    const stored = countStoredFlights(air);
+    const flying = Boolean(air.activeRouteId && !air.completed);
+    if (flying || stored > 0 || air.turnaround) {
       const route = AIRSHIP_ROUTES.find(r => r.id === air.activeRouteId);
-      const pct = Math.min(100, Math.round((air.elapsed / Math.max(1, air.duration)) * 100));
+      const pct = flying ? Math.min(100, Math.round((air.elapsed / Math.max(1, air.duration)) * 100)) : 100;
       const rem = Math.max(0, Math.ceil(air.duration - air.elapsed));
 
       airBanner.classList.remove('hidden');
@@ -330,19 +333,15 @@ export class HUDView {
       const titleEl = document.getElementById('airshipFlightTitle');
       if (titleEl) {
         const event = air.risky && air.elapsed >= air.duration / 2 ? AIRSHIP_HAZARDS[air.risky.hazard] : '';
-        titleEl.textContent = air.completed
-          ? (air.risky?.failed ? 'Dirigível · carga recuperada' : `${route?.name || 'Dirigível'} · Retornou!`)
-          : `${event || route?.name || 'Expedição'} (${rem}s)`;
+        const title = flying ? `${event || route?.name || 'Expedição'} (${rem}s)`
+          : air.turnaround ? 'Descarregando no cais' : `${stored} ${stored === 1 ? 'carga disponível' : 'cargas disponíveis'}`;
+        if (titleEl.textContent !== title) titleEl.textContent = title;
       }
 
       const fillEl = document.getElementById('airshipFlightFill');
       if (fillEl) fillEl.style.width = `${pct}%`;
 
-      if (air.completed) {
-        airBtnHud.classList.remove('hidden');
-      } else {
-        airBtnHud.classList.add('hidden');
-      }
+      airBtnHud.classList.toggle('hidden', stored === 0);
     } else {
       airBanner.classList.add('hidden');
       airBanner.classList.remove('flex');

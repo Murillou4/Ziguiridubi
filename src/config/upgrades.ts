@@ -160,7 +160,7 @@ export const UPGRADES_DEF: UpgradeDef[] = [
     id: 'autoMachines',
     category: 'automation',
     name: 'Alimentador Automático de Máquinas',
-    desc: 'Produz usando seu estoque mesmo à distância. Desligue o automático de uma máquina para pedir uma quantidade específica.',
+    desc: 'Produz à distância e permite definir metas de estoque e pedir lotes avulsos por máquina.',
     maxLevel: 1,
     costs: [
       { ironIngot: 10, planks: 14, coins: 140 }

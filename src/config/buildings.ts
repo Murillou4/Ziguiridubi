@@ -9,15 +9,17 @@ export const AIRSHIP_DOCK_POSITION = {
   x: AIRSHIP_DOCK_BOUNDS.x + AIRSHIP_DOCK_BOUNDS.w / 2,
   y: AIRSHIP_DOCK_BOUNDS.y + AIRSHIP_DOCK_BOUNDS.h / 2
 };
+export const AIRSHIP_WAREHOUSE_POSITION = { x: AIRSHIP_DOCK_POSITION.x + 67, y: AIRSHIP_DOCK_POSITION.y + 16 };
 export const DRONE_STATION_POSITION = {
   x: DRONE_STATION_BOUNDS.x + DRONE_STATION_BOUNDS.w / 2,
   y: DRONE_STATION_BOUNDS.y + DRONE_STATION_BOUNDS.h / 2
 };
 
-const STATIONS: { x: number; y: number; range: number; label: string; modal: string; buildId?: string }[] = [
+const STATIONS: { x: number; y: number; range: number; label: string; modal: string; buildId?: string; opensCargo?: boolean }[] = [
   { ...MERCHANT_POSITION, range: 95, label: 'Mercador', modal: 'modalMerchant' },
   { ...WAREHOUSE_POSITION, range: 95, label: 'Armazém', modal: 'modalWorkshop' },
   { ...DRONE_STATION_POSITION, range: 95, label: 'Estação de Drones', modal: 'modalWorkshop', buildId: 'droneStation' },
+  { ...AIRSHIP_WAREHOUSE_POSITION, range: 52, label: 'Armazém do Cais', modal: 'modalAirship', buildId: 'airshipDock', opensCargo: true },
   {
     ...AIRSHIP_DOCK_POSITION,
     range: 135,

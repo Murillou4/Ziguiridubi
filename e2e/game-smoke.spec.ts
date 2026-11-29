@@ -28,15 +28,23 @@ test('controla farms, pedidos de refino e reservas pelo HUD', async ({ page, isM
 
   await page.locator('#btnOpenWorkshop').click();
   await page.getByRole('button', { name: 'Automação' }).click();
-  await page.getByRole('switch', { name: 'Serraria Manual' }).click();
+  const refill = page.getByRole('switch', { name: 'Serraria Manual' });
+  await expect(refill).toHaveAttribute('aria-checked', 'true');
+  const target = page.locator('[data-machine-target="sawmill"]');
+  await expect(target.getByRole('spinbutton')).toHaveValue('10');
+  await target.getByRole('spinbutton').fill('1');
+  await target.getByRole('button', { name: 'Salvar meta' }).click();
   await page.evaluate(() => {
     Object.assign(window.gameApp.state.storage, { wood: 22, stone: 8, planks: 0 });
   });
+  await expect(target.locator('[data-stock-have]')).toHaveText('1 / 1');
   const order = page.locator('[data-machine-batch="sawmill"]');
-  await order.getByRole('spinbutton').fill('2');
+  await order.locator('summary').click();
+  await order.getByRole('spinbutton').fill('1');
   await order.getByRole('button', { name: 'Produzir' }).click();
   await expect.poll(() => page.evaluate(() => window.gameApp.state.storage.planks), { timeout: 15_000 }).toBe(2);
-  await expect(order.getByRole('button', { name: 'Cancelar' })).toBeHidden();
+  await expect(order.getByRole('button', { name: 'Cancelar pedido' })).toBeHidden();
+  await expect(target.getByRole('spinbutton')).toHaveValue('1');
 
   await page.locator('#btnOpenMerchant').click();
   await page.getByText('Reservas por material', { exact: true }).click();
@@ -50,6 +58,9 @@ test('controla farms, pedidos de refino e reservas pelo HUD', async ({ page, isM
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('#btnStartGame').click();
   await expect(droneSwitch).toHaveAttribute('aria-checked', 'false');
+  await page.locator('#btnOpenWorkshop').click();
+  await page.getByRole('button', { name: 'Automação' }).click();
+  await expect(target.getByRole('spinbutton')).toHaveValue('1');
   await page.locator('#btnOpenMerchant').click();
   await page.getByText('Reservas por material', { exact: true }).click();
   await expect(reserve).toHaveValue('12');

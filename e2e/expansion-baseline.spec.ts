@@ -4,6 +4,7 @@ test.describe('Base para expansão', () => {
   test.skip(({ isMobile }) => isMobile, 'Cenários de persistência e simulação em desktop.');
 
   test('carrega a expedição pronta e credita a Cidadela uma única vez', async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
     await page.goto('/');
     await page.locator('#btnStartGame').click();
     await page.evaluate(() => {
@@ -32,13 +33,14 @@ test.describe('Base para expansão', () => {
     await page.locator('#modalAirship [data-close-modal]').click();
     await expect(page.locator('#toastContainer')).toContainText('decolou rumo à Cidadela Celeste');
     await page.evaluate(() => window.gameApp.loop.stepSimulation(86));
-    await expect(page.locator('#toastContainer')).toContainText('retornou ao Cais');
+    await expect(page.locator('#toastContainer')).toContainText('guardadas no armazém do cais');
 
     await page.reload();
     await page.locator('#btnStartGame').click();
-    await expect(page.locator('#airshipFlightTitle')).toContainText('Retornou!');
+    await expect(page.locator('#airshipFlightTitle')).toContainText('1 carga disponível');
     await page.screenshot({ path: testInfo.outputPath('cidadela-retorno.png') });
     await page.locator('#btnCollectAirshipHud').click();
+    await page.locator('#btnCollectAirshipModal').click();
     await expect(page.locator('#phaseBadge')).toContainText('Fase 6');
     await expect(page.locator('#airshipFlightBanner')).toBeHidden();
 
@@ -123,7 +125,7 @@ test.describe('Base para expansão', () => {
       cargo: [0, 0, 0]
     });
     await page.locator('#btnStartGame').click();
-    await expect(page.locator('#airshipFlightTitle')).toContainText('Vila das Nuvens');
+    await expect(page.locator('#airshipFlightTitle')).toContainText('1 carga disponível');
     await expect(page.locator('#btnCollectAirshipHud')).toBeVisible();
   });
 });

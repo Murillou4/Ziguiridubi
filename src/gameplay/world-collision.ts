@@ -1,4 +1,4 @@
-import { BLUEPRINTS_DEF, MERCHANT_POSITION, WAREHOUSE_POSITION, type BlueprintConfig } from '../config/buildings.ts';
+import { AIRSHIP_WAREHOUSE_POSITION, BLUEPRINTS_DEF, MERCHANT_POSITION, WAREHOUSE_POSITION, type BlueprintConfig } from '../config/buildings.ts';
 import { ENDGAME_OBJECTIVES } from '../config/endgameObjectives.ts';
 import { isEndgameSiteAvailable } from '../domain/Endgame.ts';
 import type { GameState, ResourceNode } from '../domain/types.ts';
@@ -12,6 +12,8 @@ const buildings = BLUEPRINTS_DEF.filter(bp => !bp.isBridge);
 const endgameSites = Object.values(ENDGAME_OBJECTIVES);
 const STATION_HALF_WIDTH = 43;
 const STATION_HALF_DEPTH = 10;
+const DOCK_WAREHOUSE_HALF_WIDTH = 23;
+const DOCK_WAREHOUSE_HALF_DEPTH = 10;
 
 export function resourceGroundOffset(node: ResourceNode): number {
   switch (node.type) {
@@ -84,6 +86,10 @@ export function getLightOccluders(
       occluders.push({ x: cx, y: cy, rx, ry, rectangular: true });
     }
   }
+  const { x: cargoX, y: cargoY } = AIRSHIP_WAREHOUSE_POSITION;
+  if (state.builds.airshipDock?.built && nearby(cargoX, cargoY, DOCK_WAREHOUSE_HALF_WIDTH, DOCK_WAREHOUSE_HALF_DEPTH)) {
+    occluders.push({ x: cargoX, y: cargoY, rx: DOCK_WAREHOUSE_HALF_WIDTH, ry: DOCK_WAREHOUSE_HALF_DEPTH, rectangular: true });
+  }
   for (const site of endgameSites) {
     if (nearby(site.x, site.y, 32, 12) && isEndgameSiteAvailable(state, site)) {
       occluders.push({ x: site.x, y: site.y, rx: 32, ry: 12, rectangular: true });
@@ -101,6 +107,8 @@ export function getLightOccluders(
 
 export function hasWorldObstacle(state: GameState, nodes: readonly ResourceNode[], x: number, y: number): boolean {
   const feetY = y + PLAYER_FEET_OFFSET;
+  const { x: cargoX, y: cargoY } = AIRSHIP_WAREHOUSE_POSITION;
+  if (state.builds.airshipDock?.built && overlapsFeet(x, feetY, cargoX, cargoY, DOCK_WAREHOUSE_HALF_WIDTH, DOCK_WAREHOUSE_HALF_DEPTH)) return true;
   for (const station of stations) {
     // Fundação retangular, com folga arredondada para deslizar pelos cantos.
     const dx = Math.max(0, Math.abs(x - station.x - 4) - STATION_HALF_WIDTH);

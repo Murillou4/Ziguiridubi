@@ -174,8 +174,13 @@ export class UIManager {
     document.getElementById('btnOpenSettings')?.addEventListener('click', () => this.toggleModal('modalSettings', getState, getPlayer, getStats));
     document.getElementById('btnHowToPlay')?.addEventListener('click', () => this.toggleModal('modalHowToPlay', getState, getPlayer, getStats));
     document.getElementById('btnOpenTransferFromSettings')?.addEventListener('click', () => this.openModal('modalTransfer', getState, getPlayer, getStats));
+    document.getElementById('modalWorkshop')?.addEventListener('mousedown', event => {
+      // No Chromium, o botão do meio inicia a rolagem automática já ao pressionar.
+      if (event.button === 1) event.preventDefault();
+    });
     document.getElementById('btnCollectAirshipHud')?.addEventListener('click', () => {
-      this.airshipSystem.collectRewards(getState(), getStats());
+      this.openModal('modalAirship', getState, getPlayer, getStats);
+      this.airshipModal.focusWarehouse();
     });
     const droneSwitch = document.getElementById('btnDroneFarms');
     droneSwitch?.addEventListener('click', () => {

@@ -124,8 +124,9 @@ export class PlayerInteractionController {
       return;
     }
 
+    const station = getNearbyStation(player.x, player.y, state);
     const nearbyBlueprint = c.buildingSystem.getNearbyBlueprint(player.x, player.y, state);
-    if (nearbyBlueprint) {
+    if (nearbyBlueprint && !station?.opensCargo) {
       if (c.ui.inspectionCard.activeInspectedZone?.id === nearbyBlueprint.id) {
         c.buildingSystem.interactWithBlueprint(nearbyBlueprint.id, state, player);
       } else {
@@ -134,10 +135,10 @@ export class PlayerInteractionController {
       return;
     }
 
-    const station = getNearbyStation(player.x, player.y, state);
     if (station) {
       if (station.buildId === 'droneStation') c.ui.workshopModal.activeUpgradeTab = 'drones';
       c.ui.openModal(station.modal, () => c.getState(), () => c.getPlayer(), () => c.getStats());
+      if (station.opensCargo) c.ui.airshipModal.focusWarehouse();
     }
   }
 
@@ -249,16 +250,7 @@ export class PlayerInteractionController {
       return;
     }
 
-    const hasNodeInRange = c.worldSystem.nodes.some(
-      node =>
-        !node.depleted &&
-        Math.hypot(node.x - player.x, node.y - player.y) <= stats.reachRadius + node.radius
-    );
-
-    if (hasNodeInRange && !tutorial) {
-      player.moveTarget = null;
-      this.triggerSwing();
-    } else if (c.worldSystem.isPointWalkable(state, x, y)) {
+    if (c.worldSystem.isPointWalkable(state, x, y)) {
       player.moveTarget = { x, y };
     } else {
       this.triggerSwing();

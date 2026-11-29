@@ -1,6 +1,7 @@
 import { paintAirship } from './airship-art.ts';
+import { getAirshipFlightPose } from './airship-flight.ts';
 import { GameState } from '../domain/types.ts';
-import { BlueprintConfig, BridgeLayout, isBlueprintUnlocked, resolveBridgeLayout } from '../config/buildings.ts';
+import { AIRSHIP_DOCK_POSITION, BlueprintConfig, BridgeLayout, isBlueprintUnlocked, resolveBridgeLayout } from '../config/buildings.ts';
 import { roundRect } from './WorldRenderer.ts';
 import { drawMerchantStall, drawWarehouse, PropState } from './world-props.ts';
 import { drawConstructionSite } from './world-construction.ts';
@@ -77,8 +78,8 @@ export class BuildingRenderer {
     }
 
     drawConstructionSite(ctx, bp, progress, { time: options.worldTime, built });
-    if (built && bp.id === 'airshipDock' && progress > .86) {
-      this.drawAirship(ctx, bp, state, options.worldTime, (progress - .86) / (1 - .86));
+    if (built && bp.id === 'airshipDock' && progress > .86 && (!state.airship.activeRouteId || state.airship.completed)) {
+      this.drawAirship(ctx, options.worldTime, (progress - .86) / (1 - .86));
     }
     const machine = state.machines[bp.id];
     if (built && showGuides && machine && machine.progress > 0) {
@@ -505,25 +506,26 @@ export class BuildingRenderer {
     ctx.restore();
   }
 
+  renderAirshipFlight(ctx: CanvasRenderingContext2D, state: GameState, worldTime: number): void {
+    if (!state.builds.airshipDock?.built) return;
+    const pose = getAirshipFlightPose(state.airship);
+    if (pose) this.drawAirship(ctx, worldTime, pose.opacity, pose.x, pose.y, pose.scale);
+  }
+
   private drawAirship(
     ctx: CanvasRenderingContext2D,
-    bp: BlueprintConfig,
-    state: GameState,
     worldTime: number,
-    opacity: number
+    opacity: number,
+    offsetX = 0,
+    offsetY = 0,
+    scale = 1
   ): void {
-    const air = state.airship;
-    let flight = 0;
-    if (air.activeRouteId && !air.completed) {
-      flight = Math.sin(air.elapsed / Math.max(1, air.duration) * Math.PI);
-    }
-    const scale = 1 - flight * .28;
-    const cx = bp.x + bp.w / 2 + flight * 95;
-    const cy = bp.y + bp.h / 2 - 28 - flight * 140;
-
     ctx.save();
     ctx.globalAlpha *= opacity;
-    ctx.translate(cx, cy + Math.sin(worldTime * 2.5) * 4);
+    ctx.translate(
+      AIRSHIP_DOCK_POSITION.x + offsetX,
+      AIRSHIP_DOCK_POSITION.y - 28 + offsetY + Math.sin(worldTime * 2.5) * 4
+    );
     ctx.scale(scale, scale);
 
     paintAirship(ctx, worldTime);

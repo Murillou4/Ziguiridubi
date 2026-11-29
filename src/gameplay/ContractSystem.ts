@@ -65,8 +65,8 @@ export class ContractSystem {
     }
   }
 
-  recordExpedition(state: GameState, route: string): void {
-    state.merchant.voyages[route] = (state.merchant.voyages[route] ?? 0) + 1;
+  recordExpedition(state: GameState, route: string, count = 1): void {
+    state.merchant.voyages[route] = (state.merchant.voyages[route] ?? 0) + count;
   }
 
   ensureOffers(state: GameState): void {

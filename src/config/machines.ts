@@ -60,4 +60,6 @@ export const MACHINE_RECIPES = {
 
 export type MachineId = keyof typeof MACHINE_RECIPES;
 
+export const DEFAULT_MACHINE_STOCK_TARGET = 10;
+
 export const RECLAIMED_GEAR_INPUTS = { ...MACHINE_RECIPES.gearWorkshop.inputs, planks: 1 };

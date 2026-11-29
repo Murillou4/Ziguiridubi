@@ -4,6 +4,7 @@ import { DRONE_KINDS, DRONE_MODELS, DRONES_PER_CATEGORY } from '../config/drones
 import { DRONE_MODES, DRONE_MODULES, DRONE_SUPPORT, DRONE_SURVEYS, DRONE_SURVEY_IDS, EXPLORER_COST } from '../config/droneFleet.ts';
 import { getDroneCount, getDroneOperationalStats } from '../domain/DroneFleet.ts';
 import { getDerivedStats } from '../domain/Stats.ts';
+import { isExplorerReservedForAirship } from '../domain/Airship.ts';
 import type { CostMap, DroneKind, DroneMode, DroneModuleId, DroneSupport, DroneSurveyId, GameState, PlayerState, ResourceId } from '../domain/types.ts';
 import { DroneFleetSystem } from '../gameplay/DroneFleetSystem.ts';
 import { InventorySystem } from '../gameplay/InventorySystem.ts';
@@ -193,7 +194,7 @@ export class DroneFleetView {
               : !active ? `<button type="button" data-fleet-survey="${id}" ${this.fleet.canSurvey(state, id) ? '' : 'disabled'}>Investigar · ${site.duration} s</button>` : ''}
           </article>`;
         }).join('')}</div>`;
-    return `<div class="fleet-panel"><h3>Drone Explorador</h3>${state.airship.risky?.escorted ? '<p>Em escolta até o resgate da carga do dirigível.</p>' : ''}${content}</div>`;
+    return `<div class="fleet-panel"><h3>Drone Explorador</h3>${isExplorerReservedForAirship(state.airship) ? '<p>Reservado para escolta até o retorno do dirigível.</p>' : ''}${content}</div>`;
   }
 
   private cost(cost: CostMap): string {

@@ -135,7 +135,7 @@ export class GameSimulationController {
     if (clockInfo.shouldTickUI && !isCatchingUp) {
       c.ui.hudView.update(state, player, stats);
       c.ui.refreshActiveModalResources?.(state, player, stats);
-      if (c.ui.activeModal === 'modalAirship' && state.airship.activeRouteId) {
+      if (c.ui.activeModal === 'modalAirship') {
         c.ui.airshipModal.render(state, player, stats);
       }
     }

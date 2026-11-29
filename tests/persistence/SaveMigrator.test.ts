@@ -60,6 +60,19 @@ describe('SaveMigrator', () => {
     expect(payload.state.machines.sawmill.paused).toBeUndefined();
   });
 
+  it('preserva meta zero e pedido ativo em uma máquina com reposição ligada', () => {
+    const { state } = new SaveMigrator().migrateAndNormalize({
+      storage: {},
+      machines: {
+        sawmill: { progress: .2, paused: false, stockTarget: 0, batchRemaining: 4 },
+        furnace: { progress: 0, stockTarget: -1, batchRemaining: 0 }
+      }
+    });
+
+    expect(state.machines.sawmill).toEqual({ progress: .2, paused: false, stockTarget: 0, batchRemaining: 4 });
+    expect(state.machines.furnace).toEqual({ progress: 0 });
+  });
+
   it('retoma apenas tutoriais registrados no save', () => {
     const migrator = new SaveMigrator();
     expect(migrator.migrateAndNormalize({ storage: {} }).state.tutorialStep).toBe('done');

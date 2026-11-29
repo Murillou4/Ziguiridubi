@@ -207,6 +207,7 @@ export interface MachineState {
   progress: number;
   paused?: boolean;
   batchRemaining?: number;
+  stockTarget?: number;
   disabledFor?: number;
 }
 
@@ -228,6 +229,23 @@ export interface AirshipState {
   duration: number;
   completed: boolean;
   risky?: RiskyFlight;
+  queue?: AirshipOrder[];
+  warehouse?: AirshipWarehouse;
+  turnaround?: number;
+}
+
+export interface AirshipOrder {
+  routeId: string;
+  duration: number;
+  cargo: CostMap;
+  risky: boolean;
+  escorted: boolean;
+}
+
+export interface AirshipWarehouse {
+  resources: CostMap;
+  successful: Record<string, number>;
+  recovered: number;
 }
 
 export interface GameStats {

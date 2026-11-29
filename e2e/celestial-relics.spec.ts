@@ -20,16 +20,14 @@ test('forja o Coração Celeste e reaproveita as Relíquias Ancestrais na bancad
   const core = page.locator('[data-buy-upg="relicCelestialCore"]');
   const workshop = page.locator('#modalWorkshop');
   const airship = page.locator('#modalAirship');
-  const citadel = page.locator('#airshipRoutesGrid > div').filter({
-    has: page.getByRole('heading', { name: 'Cidadela Celeste' })
-  });
+  const citadel = page.locator('#airship-route-celestial_citadel');
   const openSpecials = async () => {
     await page.locator('#btnOpenWorkshop').click();
     await workshop.getByRole('button', { name: 'Especiais' }).click();
   };
   const flyAndCollect = async (seconds: number, coins: number) => {
     await page.locator('#btnOpenAirship').click();
-    await expect(citadel).toContainText(`${seconds}s`);
+    await expect(citadel).toContainText(`${seconds} s`);
     await expect(citadel).toContainText(`+${coins} Moedas`);
     await citadel.getByRole('button', { name: 'Iniciar Expedição' }).click();
     await airship.locator('[data-close-modal]').click();
@@ -40,6 +38,8 @@ test('forja o Coração Celeste e reaproveita as Relíquias Ancestrais na bancad
       loop.stepSimulation(0.15);
     }, seconds);
     await page.locator('#btnCollectAirshipHud').click();
+    await airship.locator('#btnCollectAirshipModal').click();
+    await airship.locator('[data-close-modal]').click();
   };
 
   await flyAndCollect(85, 1350);

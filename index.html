@@ -150,7 +150,7 @@
           <div id="airshipFlightTitle" class="font-bold">Dirigível em expedição</div>
           <div class="hud-meter" aria-hidden="true"><div id="airshipFlightFill" class="ui-fill-honey"></div></div>
         </div>
-        <button id="btnCollectAirshipHud" type="button" class="hidden rounded-lg px-3 py-2 ui-fill-moss font-bold text-xs">Coletar</button>
+        <button id="btnCollectAirshipHud" type="button" class="hidden rounded-lg px-3 py-2 ui-fill-moss font-bold text-xs">Ver carga</button>
       </div>
 
       <div class="hud-field-status">
@@ -190,13 +190,14 @@
             <div class="hud-meter" aria-hidden="true"><div id="hudDashFill"></div></div>
           </div>
         </div>
-        <button id="btnDroneFarms" type="button" role="switch" aria-labelledby="droneFarmsLabel"
-          aria-checked="true" class="machine-switch hud-drone-switch pointer-events-auto" hidden>
-          <span class="machine-switch-info">
-            <span id="droneFarmsLabel">Farms com drones</span>
-            <small id="droneFarmsStatus">Ligadas</small>
+        <button id="btnDroneFarms" type="button" role="switch" aria-label="Farms com drones"
+          aria-checked="true" class="hud-drone-switch pointer-events-auto" hidden>
+          <canvas class="hud-drone-icon" data-dock-art="drone" width="128" height="96" aria-hidden="true"></canvas>
+          <span class="hud-drone-copy" aria-hidden="true">
+            <strong>Farms</strong>
+            <small id="droneFarmsStatus">Ativas</small>
           </span>
-          <span class="machine-switch-track" aria-hidden="true"></span>
+          <span class="hud-drone-action" aria-hidden="true"></span>
         </button>
       </div>
 
@@ -382,7 +383,7 @@
 
   <!-- MODAL 4: PAINEL DO CAIS DO DIRIGÍVEL -->
   <div id="modalAirship" data-modal-backdrop class="fixed inset-0 z-30 pointer-events-auto hidden items-center justify-center">
-    <div class="vale-panel w-full max-w-4xl max-h-[88vh] rounded-3xl flex flex-col overflow-hidden modal-enter border ui-edge-moss" role="dialog" aria-labelledby="airshipTitle">
+    <div class="vale-panel flex flex-col overflow-hidden modal-enter" role="dialog" aria-labelledby="airshipTitle">
       <header class="vale-heading">
         <div class="vale-heading-title">
           <canvas class="vale-heading-art" data-ui-art="airship" width="128" height="96" aria-hidden="true"></canvas>
@@ -393,8 +394,13 @@
         <button type="button" data-close-modal aria-label="Fechar" class="vale-close">×</button>
       </header>
 
-      <div class="vale-content overflow-y-auto custom-scroll space-y-4 flex-1">
+      <div class="vale-content airship-content overflow-y-auto custom-scroll flex-1">
         <div id="airshipStatusBox" class="route-status"></div>
+        <section id="airshipWarehouse" class="airship-warehouse" aria-labelledby="airshipWarehouseTitle"></section>
+        <details id="airshipQueue" class="airship-queue">
+          <summary>Fila de expedições <span data-queue-count></span></summary>
+          <div data-queue-orders></div>
+        </details>
         <div id="airshipRouteNavigation" class="route-navigation">
           <label for="airshipRouteJump">Destino</label>
           <select id="airshipRouteJump"><option value="">Ir para uma rota</option></select>

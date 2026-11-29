@@ -3,6 +3,7 @@ import { AIRSHIP_RELIC_BONUSES, UPGRADE_CATEGORIES, UPGRADES_DEF } from '../conf
 import { LEGENDARY_BRANCHES, LEGENDARY_UPGRADES } from '../config/legendaryUpgrades.ts';
 import { SPECIALIZATIONS } from '../config/specializations.ts';
 import { MACHINE_RECIPES, type MachineId } from '../config/machines.ts';
+import { RESOURCES } from '../config/resources.ts';
 import { BLUEPRINTS_DEF } from '../config/buildings.ts';
 import { resourceIcon } from './resource-icon.ts';
 import { InventorySystem } from '../gameplay/InventorySystem.ts';
@@ -200,30 +201,47 @@ export class WorkshopModal {
 
     for (const { id } of machineRecipes) {
       const button = listEl.querySelector<HTMLButtonElement>(`[data-machine-switch="${id}"]`);
-      const form = listEl.querySelector<HTMLFormElement>(`[data-machine-batch="${id}"]`);
-      const quantity = form?.querySelector<HTMLInputElement>('input');
-      button?.addEventListener('click', () => {
+      const targetForm = listEl.querySelector<HTMLFormElement>(`[data-machine-target="${id}"]`);
+      const targetInput = targetForm?.querySelector<HTMLInputElement>('input');
+      const order = listEl.querySelector<HTMLDetailsElement>(`[data-machine-batch="${id}"]`);
+      const orderForm = order?.querySelector('form');
+      const quantity = orderForm?.querySelector<HTMLInputElement>('input');
+      const toggleMode = () => {
+        if (!button) return;
         const paused = state.machines[id]?.paused !== true;
         if (!this.machineSystem.setPaused(state, id, paused)) return;
 
         button.setAttribute('aria-checked', String(!paused));
         const status = button.querySelector('[data-machine-status]');
-        if (status) status.textContent = paused ? 'Manual' : 'Automático';
-        if (form) form.hidden = !paused;
-        this.refreshBatchStatus(listEl, state, id);
-      });
-      form?.addEventListener('submit', event => {
+        if (status) status.textContent = paused ? 'Reposição pausada' : 'Reposição ligada';
+      };
+      button?.addEventListener('click', toggleMode);
+      button?.addEventListener('auxclick', event => {
+        if (event.button !== 1) return;
         event.preventDefault();
+        toggleMode();
+      });
+      targetForm?.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!targetInput) return;
+        this.machineSystem.setStockTarget(state, id, targetInput.valueAsNumber);
+        targetInput.value = String(this.machineSystem.getStockTarget(state, id));
+        this.refreshProductionStatus(listEl, state, id);
+      });
+      orderForm?.addEventListener('submit', event => {
+        event.preventDefault();
+        if (state.machines[id]?.batchRemaining) return;
         if (!quantity || !this.machineSystem.setBatch(state, id, quantity.valueAsNumber)) return;
         quantity.value = '';
-        this.refreshBatchStatus(listEl, state, id);
+        order?.querySelector('summary')?.focus({ preventScroll: true });
+        this.refreshProductionStatus(listEl, state, id);
       });
-      form?.querySelector('[data-cancel-batch]')?.addEventListener('click', () => {
+      order?.querySelector('[data-cancel-batch]')?.addEventListener('click', () => {
         if (!this.machineSystem.setBatch(state, id, 0)) return;
-        quantity?.focus();
-        this.refreshBatchStatus(listEl, state, id);
+        this.refreshProductionStatus(listEl, state, id);
+        quantity?.focus({ preventScroll: true });
       });
-      this.refreshBatchStatus(listEl, state, id);
+      this.refreshProductionStatus(listEl, state, id);
     }
   }
 
@@ -256,28 +274,40 @@ export class WorkshopModal {
     return `
       <section class="machine-controls" aria-labelledby="machineControlsTitle">
         <h3 id="machineControlsTitle">Produção</h3>
-        <p>${builtMachines.length ? 'Use o modo manual para pedir uma quantidade específica.' : 'Construa uma máquina para controlar a produção aqui.'}</p>
+        <p>${builtMachines.length ? 'A reposição mantém a meta no armazém. Pedidos avulsos têm prioridade e produzem a quantidade pedida.' : 'Construa uma máquina para controlar a produção aqui.'}</p>
         ${builtMachines.map(({ id, name, outputResource }) => {
           const enabled = state.machines[id].paused !== true;
+          const target = this.machineSystem.getStockTarget(state, id);
+          const resourceName = RESOURCES[outputResource].name;
           return `
-            <article class="machine-card">
+            <article class="machine-card" data-production-card="${id}">
               <header class="machine-card-header">
                 <h4 id="machine-name-${id}">${resourceIcon(outputResource)} ${name}</h4>
                 <button type="button" role="switch" aria-labelledby="machine-name-${id}" aria-checked="${enabled}"
-                  aria-controls="batch-${id}" data-machine-switch="${id}" class="machine-switch">
-                  <span data-machine-status>${enabled ? 'Automático' : 'Manual'}</span>
+                  data-machine-switch="${id}" class="machine-switch">
+                  <span data-machine-status>${enabled ? 'Reposição ligada' : 'Reposição pausada'}</span>
                   <span class="machine-switch-track" aria-hidden="true"></span>
                 </button>
               </header>
-              <form id="batch-${id}" data-machine-batch="${id}" class="machine-batch" ${enabled ? 'hidden' : ''}>
-                <label for="batch-quantity-${id}">Quantidade</label>
+              <form data-machine-target="${id}" class="machine-target">
+                <div>
+                  <label for="stock-target-${id}">Meta de estoque</label>
+                  <p>${resourceName} · <span data-stock-have></span> no armazém</p>
+                </div>
                 <div class="machine-batch-actions">
+                  <input id="stock-target-${id}" type="number" min="0" max="${Number.MAX_SAFE_INTEGER}" step="1" required inputmode="numeric" class="vale-input" value="${target}">
+                  <button class="ui-fill-honey ui-hover-honey" type="submit">Salvar meta</button>
+                </div>
+              </form>
+              <details data-machine-batch="${id}" class="machine-batch">
+                <summary><span>Pedido avulso</span> <span data-batch-status role="status"></span></summary>
+                <form class="machine-batch-actions">
+                  <label for="batch-quantity-${id}">Unidades</label>
                   <input id="batch-quantity-${id}" type="number" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" required inputmode="numeric" class="vale-input">
                   <button class="ui-fill-honey ui-hover-honey" type="submit">Produzir</button>
-                  <button class="ui-fill-inset" type="button" data-cancel-batch hidden>Cancelar</button>
-                </div>
-                <p role="status" data-batch-status></p>
-              </form>
+                </form>
+                <button class="ui-fill-inset" type="button" data-cancel-batch hidden>Cancelar pedido</button>
+              </details>
             </article>
           `;
         }).join('')}
@@ -285,14 +315,18 @@ export class WorkshopModal {
     `;
   }
 
-  private refreshBatchStatus(list: HTMLElement, state: GameState, id: MachineId): void {
-    const form = list.querySelector<HTMLFormElement>(`[data-machine-batch="${id}"]`);
-    if (!form) return;
+  private refreshProductionStatus(list: HTMLElement, state: GameState, id: MachineId): void {
+    const card = list.querySelector(`[data-production-card="${id}"]`);
+    if (!card) return;
+    const stock = card.querySelector('[data-stock-have]');
+    const stockCount = `${state.storage[MACHINE_RECIPES[id].outputResource] ?? 0} / ${this.machineSystem.getStockTarget(state, id)}`;
+    if (stock && stock.textContent !== stockCount) stock.textContent = stockCount;
     const remaining = state.machines[id]?.batchRemaining ?? 0;
-    const status = form.querySelector('[data-batch-status]');
-    const message = remaining ? `Restam ${remaining} un. no pedido` : '';
+    const status = card.querySelector('[data-batch-status]');
+    const message = remaining ? `Restam ${remaining} un.` : '';
     if (status && status.textContent !== message) status.textContent = message;
-    form.querySelector('[data-cancel-batch]')?.toggleAttribute('hidden', remaining === 0);
+    card.querySelector('.machine-batch form')?.toggleAttribute('hidden', remaining > 0);
+    card.querySelector('[data-cancel-batch]')?.toggleAttribute('hidden', remaining === 0);
   }
 
   /**
@@ -314,7 +348,7 @@ export class WorkshopModal {
     }
 
     if (this.activeUpgradeTab === 'automation') {
-      for (const { id } of machineRecipes) this.refreshBatchStatus(listEl, state, id);
+      for (const { id } of machineRecipes) this.refreshProductionStatus(listEl, state, id);
     }
 
     listEl.querySelectorAll<HTMLElement>('[data-upgrade-resource]').forEach(chip => {

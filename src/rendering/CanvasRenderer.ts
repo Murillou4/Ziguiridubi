@@ -12,7 +12,9 @@ import { DroneRenderer } from './DroneRenderer.ts';
 import { EffectsRenderer } from './EffectsRenderer.ts';
 import { WorldSystem } from '../gameplay/WorldSystem.ts';
 import { BuildingSystem } from '../gameplay/BuildingSystem.ts';
-import { getBlueprintDistance, getNearbyStation, MERCHANT_POSITION, WAREHOUSE_POSITION } from '../config/buildings.ts';
+import { AIRSHIP_WAREHOUSE_POSITION, getBlueprintDistance, getNearbyStation, MERCHANT_POSITION, WAREHOUSE_POSITION } from '../config/buildings.ts';
+import { countStoredFlights } from '../domain/Airship.ts';
+import { drawDockWarehouse } from './world-construction.ts';
 import { buildingGroundY, plazaBuildingGroundY, PLAYER_FEET_OFFSET } from '../gameplay/world-collision.ts';
 import type { TutorialCue } from '../domain/Tutorial.ts';
 import { drawWorldTutorial } from './world-tutorial.ts';
@@ -166,6 +168,9 @@ export class CanvasRenderer {
           active: activeModal === 'modalWorkshop' ? 1 : this.effectsRenderer.warehouseOpening
         });
       }
+      if (state.builds.airshipDock?.built && (AIRSHIP_WAREHOUSE_POSITION.y > playerDepth) === foreground) {
+        drawDockWarehouse(ctx, AIRSHIP_WAREHOUSE_POSITION.x, AIRSHIP_WAREHOUSE_POSITION.y, countStoredFlights(state.airship) > 0);
+      }
       this.resourceRenderer.renderNodes(ctx, worldSystem.nodes, worldSystem.islands, state, stats, worldTime, player, foreground, view, reducedMotion);
       renderEndgameSites(ctx, state, view, playerDepth, foreground);
     };
@@ -193,6 +198,7 @@ export class CanvasRenderer {
     // 11. Drones Autônomos
     this.droneRenderer.renderDrones(ctx, drones, worldTime);
     renderDroneSurveys(ctx, state, view, worldTime);
+    this.buildingRenderer.renderAirshipFlight(ctx, state, worldTime);
 
     const lighting = realTime?.lighting;
     if (lighting) this.sceneLighting.render(ctx, view, lighting, lanternLight, state, worldSystem.nodes);
@@ -216,18 +222,18 @@ export class CanvasRenderer {
     let label: string | null = null;
     if (showGuides && !activeModal && !isInspecting && !tutorial && Math.hypot(player.vx, player.vy) <= stats.moveSpeed * 0.2) {
       const site = getNearbyEndgameSite(state, player.x, player.y);
+      const station = getNearbyStation(player.x, player.y, state);
       if (state.builds.steamTower?.built && distance(player, defenseCenter('steamTower')) <= 56) {
         label = `Abastecer torre · ${state.defense.ammo}/12`;
       } else if (getNearbyDroneCache(state, player.x, player.y)) {
         label = 'Recolher depósito';
       } else if (site) {
         label = site.name;
-      } else if (nearbyBlueprint) {
+      } else if (nearbyBlueprint && !station?.opensCargo) {
         if (getBlueprintDistance(nearbyBlueprint, player.x, player.y) < INTERACTION_PROMPT_RANGE) {
           label = nearbyBlueprint.name.split(':')[0];
         }
       } else {
-        const station = getNearbyStation(player.x, player.y, state);
         if (station && Math.hypot(player.x - station.x, player.y - station.y) < INTERACTION_PROMPT_RANGE) {
           label = station.label;
         }

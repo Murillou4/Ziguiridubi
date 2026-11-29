@@ -11,6 +11,7 @@ import type { CostMap, DroneKind, DroneMode, DroneModuleId, DroneSupport, DroneS
 import { EventBus } from '../core/EventBus.ts';
 import { InventorySystem } from './InventorySystem.ts';
 import { getDroneCount } from '../domain/DroneFleet.ts';
+import { isExplorerReservedForAirship } from '../domain/Airship.ts';
 
 export class DroneFleetSystem {
   constructor(private inventory: InventorySystem, private events: EventBus) {}
@@ -109,7 +110,7 @@ export class DroneFleetSystem {
   canSurvey(state: GameState, id: DroneSurveyId): boolean {
     const survey = DRONE_SURVEYS[id];
     const explorer = state.droneFleet.explorer;
-    return Boolean(survey && this.isUnlocked(state) && explorer.owned && !explorer.active && !state.airship.risky?.escorted && !explorer.discoveries[id] &&
+    return Boolean(survey && this.isUnlocked(state) && explorer.owned && !explorer.active && !isExplorerReservedForAirship(state.airship) && !explorer.discoveries[id] &&
       state.droneFleet.technology >= survey.technology && state.builds[survey.bridge]?.built);
   }
 

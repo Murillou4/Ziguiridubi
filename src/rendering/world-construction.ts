@@ -381,6 +381,32 @@ function drawDock(ctx: CanvasRenderingContext2D, progress: number): void {
   });
 }
 
+export function drawDockWarehouse(ctx: CanvasRenderingContext2D, x: number, y: number, stocked: boolean): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = '#453429';
+  ctx.lineWidth = 1.2;
+  ctx.lineJoin = 'round';
+  ellipse(ctx, 2, 5, 28, 10, 'rgba(42,33,22,.29)');
+  block(ctx, -22, 1, 41, 8, 7, TIMBER_DARK);
+  block(ctx, -19, -19, 35, 22, 8, WOOD);
+  paint(ctx, 'M-20-17-1-36 18-17 18 3-20 3Z', '#b38455');
+  paint(ctx, 'M-24-17-2-39 10-44 32-23 17-15-2-34-19-15Z', '#658277');
+  paint(ctx, 'M-2-39 10-44 32-23 17-15Z', '#507066');
+  paint(ctx, 'M6-39 27-21M2-35 23-17M-17-21-3-34', 'transparent');
+  paint(ctx, 'M-13 2v-18h23V2Z', '#554033');
+  if (stocked) {
+    block(ctx, -11, -8, 9, 9, 3, WOOD);
+    block(ctx, 0, -12, 8, 13, 3, TIMBER_DARK);
+    ellipse(ctx, -1, -23, 2.7, 2.7, '#f5d796');
+  } else {
+    paint(ctx, 'M-13 2v-18h23V2ZM-2-16V2', '#8c623d');
+    ctx.fillStyle = BRASS.top;
+    ctx.fillRect(-5, -8, 5, 1.5);
+  }
+  ctx.restore();
+}
+
 const FOUNDATION_EDGE = [
   [-44, 4], [-33, -12], [-9, -17], [30, -16], [46, -3],
   [42, 16], [29, 27], [-27, 27], [-42, 18]

@@ -1,7 +1,7 @@
 import { DerivedStats, GameState, PlayerState } from '../domain/types.ts';
 import { InventorySystem } from './InventorySystem.ts';
 import { EventBus } from '../core/EventBus.ts';
-import { MACHINE_RECIPES, RECLAIMED_GEAR_INPUTS, type MachineId } from '../config/machines.ts';
+import { DEFAULT_MACHINE_STOCK_TARGET, MACHINE_RECIPES, RECLAIMED_GEAR_INPUTS, type MachineId } from '../config/machines.ts';
 import { equipmentEfficiency } from '../domain/Defense.ts';
 import { BLUEPRINTS_DEF } from '../config/buildings.ts';
 
@@ -23,14 +23,26 @@ export class MachineSystem {
     if ((machine.paused === true) === paused) return false;
 
     machine.paused = paused;
-    if (!paused) delete machine.batchRemaining;
+    this.eventBus.emit('save:request', { silent: false });
+    return true;
+  }
+
+  getStockTarget(state: GameState, id: MachineId): number {
+    return state.machines[id]?.stockTarget ?? DEFAULT_MACHINE_STOCK_TARGET;
+  }
+
+  setStockTarget(state: GameState, id: MachineId, quantity: number): boolean {
+    const machine = state.machines[id];
+    if (!this.hasProductionControls(state) || !state.builds[id]?.built || !machine) return false;
+    if (!Number.isSafeInteger(quantity) || quantity < 0 || this.getStockTarget(state, id) === quantity) return false;
+    machine.stockTarget = quantity;
     this.eventBus.emit('save:request', { silent: false });
     return true;
   }
 
   setBatch(state: GameState, id: MachineId, quantity: number): boolean {
     const machine = state.machines[id];
-    if (!this.hasProductionControls(state) || !state.builds[id]?.built || machine?.paused !== true) return false;
+    if (!this.hasProductionControls(state) || !state.builds[id]?.built || !machine) return false;
     if (!Number.isSafeInteger(quantity) || quantity < 0 || (machine.batchRemaining ?? 0) === quantity) return false;
 
     if (quantity > 0) machine.batchRemaining = quantity;
@@ -40,7 +52,8 @@ export class MachineSystem {
   }
 
   update(state: GameState, player: PlayerState, stats: DerivedStats, dt: number): void {
-    const remote = this.hasProductionControls(state) || state.specialization === 'automataEngineer';
+    const controlled = this.hasProductionControls(state);
+    const remote = controlled || state.specialization === 'automataEngineer';
 
     for (const recipe of machineRecipes) {
       const machine = state.machines[recipe.id];
@@ -50,8 +63,12 @@ export class MachineSystem {
         continue;
       }
       delete machine.disabledFor;
-      const batchRemaining = machine.paused === true ? machine.batchRemaining ?? 0 : null;
-      if (batchRemaining === 0) continue;
+      const resource = recipe.outputResource;
+      const stock = state.storage[resource] ?? 0;
+      const batchRemaining = controlled ? machine.batchRemaining ?? 0 : 0;
+      const needed = batchRemaining || (machine.paused === true ? 0
+        : controlled ? this.getStockTarget(state, recipe.id) - stock : Infinity);
+      if (needed <= 0) continue;
 
       const blueprint = BLUEPRINTS_DEF.find(bp => bp.id === recipe.id)!;
       const cx = blueprint.x + blueprint.w / 2;
@@ -65,11 +82,10 @@ export class MachineSystem {
       if (machine.progress < 1 || !this.inventorySystem.spendCost(state, player, inputs)) continue;
 
       machine.progress = 0;
-      const bonus = batchRemaining !== 1 && Math.random() < stats.doubleYieldChance;
+      const bonus = needed >= 2 && Math.random() < stats.doubleYieldChance;
       const output = bonus ? 2 : 1;
-      const resource = recipe.outputResource;
-      state.storage[resource] = (state.storage[resource] || 0) + output;
-      if (batchRemaining !== null) {
+      state.storage[resource] = stock + output;
+      if (batchRemaining > 0) {
         const remaining = batchRemaining - output;
         if (remaining > 0) machine.batchRemaining = remaining;
         else delete machine.batchRemaining;

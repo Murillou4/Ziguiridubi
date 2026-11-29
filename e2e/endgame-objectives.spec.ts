@@ -61,6 +61,8 @@ test('joga da Cidadela Celeste aos três objetivos de endgame e retoma o save', 
       loop.stepSimulation(0.15);
     }, duration);
     await page.locator('#btnCollectAirshipHud').click();
+    await page.locator('#btnCollectAirshipModal').click();
+    await page.locator('#modalAirship [data-close-modal]').click();
   };
   const position = async (point: { x: number; y: number }) => {
     await page.evaluate(({ x, y }) => {

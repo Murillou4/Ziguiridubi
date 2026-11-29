@@ -136,4 +136,43 @@ describe('MachineSystem', () => {
     expect(state.storage.wood).toBe(8);
     expect(state.machines.sawmill).toEqual({ progress: 0, paused: true });
   });
+
+  it('repõe o estoque do armazém até a meta e volta a produzir após consumo', () => {
+    const state = createDefaultState();
+    const player = createDefaultPlayer();
+    const system = new MachineSystem(new InventorySystem(), new EventBus());
+    state.builds.sawmill.built = true;
+    state.upgrades.autoMachines = 1;
+    state.storage.wood = 10;
+    const stats = { ...getDerivedStats(state), doubleYieldChance: 1 };
+
+    expect(system.setStockTarget(state, 'sawmill', 3)).toBe(true);
+    for (let i = 0; i < 3; i++) system.update(state, player, stats, 2);
+    expect(state.storage).toMatchObject({ planks: 3, wood: 6 });
+
+    state.storage.planks -= 2;
+    system.update(state, player, stats, 2);
+    expect(state.storage).toMatchObject({ planks: 3, wood: 4 });
+  });
+
+  it('atende o pedido acima da meta e preserva o pedido ao alternar a reposição', () => {
+    const state = createDefaultState();
+    const player = createDefaultPlayer();
+    const system = new MachineSystem(new InventorySystem(), new EventBus());
+    state.builds.sawmill.built = true;
+    state.upgrades.autoMachines = 1;
+    Object.assign(state.storage, { wood: 10, planks: 10 });
+    const stats = { ...getDerivedStats(state), doubleYieldChance: 1 };
+
+    expect(system.setBatch(state, 'sawmill', 3)).toBe(true);
+    system.setPaused(state, 'sawmill', true);
+    system.update(state, player, stats, 2);
+    expect(state.machines.sawmill.batchRemaining).toBe(1);
+    system.setPaused(state, 'sawmill', false);
+    system.update(state, player, stats, 2);
+    system.update(state, player, stats, 2);
+    expect(state.machines.sawmill.batchRemaining).toBeUndefined();
+    expect(state.storage).toMatchObject({ planks: 13, wood: 6 });
+    expect(system.getStockTarget(state, 'sawmill')).toBe(10);
+  });
 });

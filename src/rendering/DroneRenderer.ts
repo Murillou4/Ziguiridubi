@@ -154,8 +154,8 @@ function drawCargo(ctx: Ctx, drone: DroneEntity): void {
   ctx.fillRect(6.1, 19.9, 1.5, 3.2);
 }
 
-function drawBody(ctx: Ctx, drone: DroneEntity, time: number): void {
-  const enamel = ENAMEL[drone.kind];
+function drawBody(ctx: Ctx, kind: DroneKind, time: number): void {
+  const enamel = ENAMEL[kind];
 
   // Chaminé, eixo e esquis fazem parte da silhueta mesmo de longe.
   panel(ctx, -14.5, -13.8, 4.2, 9.6, 1, COPPER);
@@ -227,6 +227,11 @@ function drawBody(ctx: Ctx, drone: DroneEntity, time: number): void {
   ctx.restore();
 }
 
+export function paintDronePortrait(ctx: Ctx): void {
+  drawBody(ctx, 'lumber', 0);
+  drawRotor(ctx, 0);
+}
+
 export class DroneRenderer {
   private readonly heading = new WeakMap<DroneEntity, number>();
 
@@ -253,7 +258,7 @@ export class DroneRenderer {
       drawSteam(ctx, time);
       drawCargo(ctx, drone);
       drawToolArm(ctx, drone.kind, working, drone.workTimer);
-      drawBody(ctx, drone, time);
+      drawBody(ctx, drone.kind, time);
       drawRotor(ctx, time * 29);
       ctx.restore();
     }

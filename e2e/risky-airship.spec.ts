@@ -33,6 +33,9 @@ test('faz viagem segura, recupera uma carga perdida e retoma a escolta após rec
     app.services.ui.airshipModal.render(app.state, app.player, app.getStats());
   }, part);
   const getState = () => page.evaluate(() => window.gameApp.state);
+  const citadel = modal.locator('#airship-route-celestial_citadel');
+  const risk = citadel.locator('[data-risk-option]');
+  const riskyLaunch = citadel.locator('[data-risk-route="celestial_citadel"]');
 
   await open();
   await modal.locator('[data-launch-route="cloud_village"]').click();
@@ -43,7 +46,9 @@ test('faz viagem segura, recupera uma carga perdida e retoma a escolta após rec
   expect(safe.merchant.voyages.cloud_village).toBe(1);
 
   await page.evaluate(() => Reflect.set(window.gameApp.services.airshipSystem, 'random', () => .05));
-  await modal.locator('[data-risk-route="celestial_citadel"]').click();
+  await expect(riskyLaunch).toBeHidden();
+  await risk.locator('summary').click();
+  await riskyLaunch.click();
   await advance(.55);
   await expect(modal.locator('[data-flight-encounter]')).toContainText('Frente de tempestade');
   await advance();
@@ -56,9 +61,9 @@ test('faz viagem segura, recupera uma carga perdida e retoma a escolta após rec
 
   await page.evaluate(() => Reflect.set(window.gameApp.services.airshipSystem, 'random', () => .95));
   await modal.locator('[data-airship-escort]').check();
-  const citadel = modal.locator('#airshipRoutesGrid > div').filter({ has: page.getByRole('heading', { name: 'Cidadela Celeste' }) });
-  await expect(citadel.locator('[data-risk-option]')).toContainText('25% de falha');
-  await citadel.locator('[data-risk-route="celestial_citadel"]').click();
+  await expect(risk.locator('summary')).toContainText('25% de falha');
+  await expect(riskyLaunch).toBeVisible();
+  await riskyLaunch.click();
   await advance(.55);
   await expect(modal.locator('[data-flight-encounter]')).toContainText('Bando de Roc das Correntes');
   await close();

@@ -137,10 +137,10 @@ export class GameApp {
     eventBus.on<GameState>('contract:completed', state => {
       if (state === this.state) endgameSystem.recordContract(state);
     });
-    eventBus.on<{ state: GameState; routeId: string }>('airship:claimed', ({ state, routeId }) => {
+    eventBus.on<{ state: GameState; routeId: string; count: number }>('airship:claimed', ({ state, routeId, count }) => {
       if (state === this.state) {
+        this.services.contractSystem.recordExpedition(state, routeId, count);
         endgameSystem.recordExpedition(state, routeId);
-        this.services.contractSystem.recordExpedition(state, routeId);
       }
     });
 

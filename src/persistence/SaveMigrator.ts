@@ -109,9 +109,11 @@ export class SaveMigrator {
     for (const id of Object.keys(defaultState.machines)) {
       const machine = normalizedState.machines[id];
       const remaining = machine?.batchRemaining;
-      if (remaining !== undefined && (!Number.isSafeInteger(remaining) || remaining <= 0 || machine.paused !== true)) {
+      if (remaining !== undefined && (!Number.isSafeInteger(remaining) || remaining <= 0)) {
         delete machine.batchRemaining;
       }
+      const target = machine?.stockTarget;
+      if (target !== undefined && (!Number.isSafeInteger(target) || target < 0)) delete machine.stockTarget;
     }
 
     const playerPos = {

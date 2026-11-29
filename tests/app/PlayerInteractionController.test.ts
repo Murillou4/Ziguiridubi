@@ -44,3 +44,37 @@ it('prioriza o recurso clicado e limita o golpe direcionado ao mesmo tipo', () =
   controller.triggerSwing();
   expect(rock.hp).toBe(rock.maxHp - 1);
 });
+
+it('anda ao clicar no chão mesmo com um recurso dentro do alcance ampliado', () => {
+  const state = createDefaultState();
+  state.upgrades.toolReach = 3;
+  const player = createDefaultPlayer();
+  const stats = getDerivedStats(state);
+  const worldSystem = new WorldSystem();
+  worldSystem.nodes = [];
+  const tree = worldSystem.spawnNode('tree', 130, player.y, 'hub');
+  const destination = { x: 70, y: player.y + 120 };
+  const playSwing = vi.fn();
+  const controller = new PlayerInteractionController({
+    audio: { init: vi.fn(), playSwing },
+    input: { updateWorldMouse: vi.fn(), mouse: { worldX: destination.x, worldY: destination.y } },
+    renderer: {},
+    getState: () => state,
+    getStats: () => stats,
+    getPlayer: () => player,
+    getIsPlaying: () => true,
+    isModalOpen: () => false,
+    playerSystem: new PlayerSystem(),
+    combatSystem: { pickAt: vi.fn(), swing: vi.fn() },
+    gatheringSystem: new GatheringSystem(new EventBus()),
+    worldSystem
+  } as unknown as GameRuntimeContext);
+
+  expect(Math.hypot(tree.x - player.x, tree.y - player.y)).toBeLessThan(stats.reachRadius + tree.radius);
+  expect(worldSystem.isPointWalkable(state, destination.x, destination.y)).toBe(true);
+  controller.handleCanvasClick();
+
+  expect(player.moveTarget).toEqual(destination);
+  expect(player.swingTimer).toBe(0);
+  expect(playSwing).not.toHaveBeenCalled();
+});
