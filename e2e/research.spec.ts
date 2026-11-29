@@ -64,9 +64,7 @@ test('troca plantas dos contratos por pesquisas e aplica os efeitos após recarr
     materialRecovery: true, droneNavigation: true, celestialCartography: true, combatTraining: false, fieldMedicine: false, weatherproofing: false, steamDefense: false, fieldMaintenance: false
   });
   await page.locator('#btnOpenAirship').click();
-  const crystalRoute = page.locator('#airshipRoutesGrid > div').filter({
-    has: page.getByRole('heading', { name: 'Arquipélago de Cristal' })
-  });
+  const crystalRoute = page.locator('#airship-route-crystal_archipelago');
   await expect(crystalRoute).toContainText('3/3');
   await crystalRoute.getByRole('button', { name: 'Iniciar Expedição' }).click();
 
