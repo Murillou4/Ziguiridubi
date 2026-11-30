@@ -47,7 +47,14 @@ test('avisa sobre a tempestade diurna e permite construir e usar as três defesa
     app.services.eventBus.emit('ui:refresh');
   });
   const interact = () => isMobile ? page.locator('#touchBtnInteract').tap() : page.keyboard.press('e');
-  const signalPresence = () => isMobile ? page.locator('#touchBtnHit').tap() : page.keyboard.press('Space');
+  const signalPresence = async () => {
+    if (isMobile) {
+      await page.locator('#touchBtnHit').tap();
+    } else {
+      await page.locator('#gameCanvas').focus();
+      await page.keyboard.press('Space');
+    }
+  };
   const finishBuild = async (id: string) => {
     await place(page, id);
     await interact();
@@ -96,9 +103,10 @@ test('avisa sobre a tempestade diurna e permite construir e usar as três defesa
   await place(page, 'furnace', 5);
   await prepareForecast(page);
   await signalPresence();
-  await tick(page, 15);
   const result = await page.evaluate(() => {
     const app = window.gameApp;
+    // The discharge effect lasts only 0.4 s, so sample the frame in which it actually resolves.
+    for (let frame = 0; frame < 340 && !app.stormSystem.discharge; frame++) app.loop.stepSimulation(.05);
     return { offline: app.state.machines.furnace.disabledFor ?? 0, redirected: app.stormSystem.discharge?.redirected,
       ammo: app.state.defense.ammo };
   });

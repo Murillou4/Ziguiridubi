@@ -23,7 +23,7 @@ import { renderEndgameSites } from './endgame-sites.ts';
 import { renderDroneSurveys } from './drone-surveys.ts';
 import { getNearbyDroneCache } from '../domain/DroneFleet.ts';
 
-import { renderEnemies } from './enemies.ts';
+import { renderEnemies, renderEnemyTelegraphs } from './enemies.ts';
 import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
 
 import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
@@ -185,6 +185,7 @@ export class CanvasRenderer {
     // 8b. Marcação no chão do recurso selecionado
     this.effectsRenderer.renderAttackTarget(ctx, player, stats);
 
+    renderEnemyTelegraphs(ctx, enemies, view);
     renderEnemies(ctx, enemies, player, view, worldTime);
     ctx.save();
     if (player.invulnTimer > 0) ctx.globalAlpha = .76;

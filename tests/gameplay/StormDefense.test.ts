@@ -97,8 +97,12 @@ it('protects the structure with the lantern, redirects lightning and uses manual
   tick(11.5);
   Object.assign(player, getBuildCenter('furnace'));
   const spark = combat.enemies.find(enemy => enemy.kind === 'stormSpark')!;
-  Object.assign(spark, { x: player.x - 10, y: player.y, state: 'attack', timer: 0, target: { ...player, player: true } });
+  Object.assign(spark, { x: player.x - 10, y: player.y, home: { x: player.x - 10, y: player.y }, state: 'idle', timer: 0 });
+  state.builds.crystalLantern.built = false;
   combat.update(state, player, .05, false, false);
+  expect(spark.attack?.area.shape.kind).toBe('circle');
+  state.builds.crystalLantern.built = true;
+  combat.update(state, player, spark.timer, false, false);
   expect(state.combat.health).toBe(100);
   tick(3.35);
   expect(state.machines.furnace.disabledFor).toBeUndefined();

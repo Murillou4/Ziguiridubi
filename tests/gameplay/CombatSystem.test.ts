@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { ENEMIES } from '../../src/config/combat.ts';
+import { ENEMY_DUELS } from '../../src/config/enemy-attacks.ts';
+import { attackContains, clipCharge } from '../../src/gameplay/enemy-attack-area.ts';
 import { WAREHOUSE_POSITION } from '../../src/config/buildings.ts';
 import { LEGENDARY_UPGRADE_IDS } from '../../src/config/legendaryUpgrades.ts';
 import { EventBus } from '../../src/core/EventBus.ts';
@@ -63,7 +65,7 @@ it('corre pela margem e volta à origem sem perder a vida restante ou saltar de 
   const gremlin = combat.enemies.find(enemy => enemy.kind === 'gremlin')!;
   Object.assign(gremlin, { x: 480, y: 100, home: { x: 430, y: 100 } });
   Object.assign(player, { x: 450, y: 100, facing: 0 });
-  combat.swing(state, player, 66, 1.3, gremlin);
+  combat.attackThreat(state, gremlin, player, 18);
   expect(gremlin.state).toBe('flee');
   combat.update(state, player, .05, false, false);
   expect(gremlin.y).not.toBe(100);
@@ -86,18 +88,21 @@ it('mantém a perseguição durante o impacto e durante a recuperação do ataqu
   state.combat.defeats.golem = 1;
   combat.update(state, player, .05, false, false);
   const guardian = combat.enemies.find(enemy => enemy.kind === 'dockGuardian')!;
-  Object.assign(player, { x: guardian.x + 100, y: guardian.y, facing: Math.PI });
+  Object.assign(player, { x: guardian.x + 180, y: guardian.y, facing: Math.PI });
   combat.update(state, player, .016, false, false);
   const beforeImpact = guardian.x;
-  expect(combat.swing(state, player, 100, 1.3, guardian)).toBe(true);
+  expect(combat.swing(state, player, 150, 1.3, guardian)).toBe(true);
   expect(guardian.x).toBe(beforeImpact);
   combat.update(state, player, .016, false, false);
   expect(guardian.hit).toBeGreaterThan(0);
   expect(guardian.state).toBe('pursue');
   expect(guardian.x).toBeGreaterThan(beforeImpact);
 
-  Object.assign(guardian, { state: 'attack', timer: 0, target: { x: player.x, y: player.y, player: true } });
+  Object.assign(player, { x: guardian.x + 60, y: guardian.y });
   combat.update(state, player, .016, false, false);
+  expect(guardian.attack?.area.shape.kind).toBe('circle');
+  Object.assign(player, { x: guardian.x + 130, y: guardian.y });
+  combat.update(state, player, guardian.timer, false, false);
   const afterAttack = guardian.x;
   combat.update(state, player, .016, false, false);
   expect(guardian.timer).toBeGreaterThan(0);
@@ -182,8 +187,11 @@ it('preserva vida parcial, limita perdas no desmaio e restaura os itens no chão
   const gremlin = combat.enemies.find(enemy => enemy.kind === 'gremlin')!;
   Object.assign(player, { x: gremlin.x + 10, y: gremlin.y });
   const attack = (dodging = false) => {
-    Object.assign(gremlin, { state: 'attack', timer: 0, target: { x: player.x, y: player.y, player: true } });
-    combat.update(state, player, 0.02, false, dodging);
+    gremlin.timer = 0;
+    delete gremlin.lastAttack;
+    combat.update(state, player, .02, false, false);
+    expect(gremlin.attack?.area.shape.kind).toBe('arc');
+    combat.update(state, player, gremlin.timer, false, dodging);
   };
   attack(true);
   expect(state.combat.health).toBe(100);
@@ -228,4 +236,87 @@ it('conta derrotas novas, entrega uma única recompensa e mantém três ofertas'
   expect(state.merchant.reputation).toBe(1);
   expect(state.storage.coins).toBe(93);
   expect(new Set(state.contracts.map(contract => contract.title)).size).toBe(3);
+});
+
+
+it('alterna a garra e o bote do Gremlin e permite sair de lado sem gastar dash', () => {
+  const { state, player, combat } = setup();
+  state.builds.sawmill.built = true;
+  combat.update(state, player, .05, false, false);
+  const gremlin = combat.enemies.find(enemy => enemy.kind === 'gremlin')!;
+  Object.assign(gremlin, { x: -205, y: 90, home: { x: -205, y: 90 } });
+  Object.assign(player, { x: -178, y: 90, facing: Math.PI });
+  combat.swing(state, player, 66, 1.3, gremlin);
+  expect(gremlin.state).not.toBe('flee');
+  combat.update(state, player, .05, false, false);
+  expect(gremlin.attack?.area.shape.kind).toBe('arc');
+
+  const origin = gremlin.attack!.area.origin;
+  Object.assign(player, { x: origin.x, y: origin.y + 30 });
+  combat.update(state, player, gremlin.timer, false, false);
+  expect(state.combat.health).toBe(100);
+  combat.update(state, player, gremlin.timer, false, false);
+  const charge = gremlin.attack!;
+  expect(charge.area.shape.kind).toBe('line');
+  Object.assign(player, { x: player.x + 25, y: player.y });
+  combat.update(state, player, gremlin.timer, false, false);
+  expect(gremlin.state).toBe('charge');
+  expect(gremlin.attack?.area).toBe(charge.area);
+  for (let i = 0; i < 8 && gremlin.state === 'charge'; i++) combat.update(state, player, .05, false, false);
+  expect(state.combat.health).toBe(100);
+  expect(gremlin.y).toBeGreaterThan(origin.y + 30);
+  expect(gremlin.timer).toBeGreaterThan(0);
+});
+
+it('limita uma investida ao terreno e respeita as bordas da linha e do anel', () => {
+  const line = clipCharge({ origin: { x: 0, y: 0 }, angle: 0, shape: {
+    kind: 'line', length: 100, halfWidth: 15, charge: true
+  } }, x => x < 36 || x > 44);
+  expect(line.shape).toMatchObject({ length: 32 });
+  expect(attackContains(line, { x: 32, y: 15 })).toBe(true);
+  expect(attackContains(line, { x: 33, y: 0 })).toBe(false);
+  expect(attackContains(line, { x: 31, y: 16 })).toBe(false);
+
+  const ring = { origin: { x: 0, y: 0 }, angle: Math.PI, shape: {
+    kind: 'ring' as const, innerRadius: 52, radius: 133
+  } };
+  expect(attackContains(ring, { x: 49, y: 0 })).toBe(false);
+  expect(attackContains(ring, { x: -60, y: 0 })).toBe(true);
+  expect(attackContains(ring, { x: 134, y: 0 })).toBe(false);
+});
+
+it('encadeia a carga e a martelada do Guardião na segunda fase com um novo aviso', () => {
+  const { state, player, combat } = setup();
+  state.builds.northBridge.built = true;
+  state.combat.defeats.golem = 1;
+  combat.update(state, player, .05, false, false);
+  const guardian = combat.enemies.find(enemy => enemy.kind === 'dockGuardian')!;
+  guardian.health /= 2;
+  Object.assign(player, { x: guardian.x + 98, y: guardian.y });
+  combat.update(state, player, .05, false, false);
+  expect(guardian.attack?.area.shape.kind).toBe('line');
+  player.y += 35;
+  combat.update(state, player, guardian.timer, false, false);
+  for (let i = 0; i < 10 && guardian.state === 'charge'; i++) combat.update(state, player, .05, false, false);
+  expect(state.combat.health).toBe(100);
+  expect(guardian.attack?.area.shape.kind).toBe('circle');
+  expect(guardian.timer).toBeGreaterThan(.60);
+  combat.update(state, player, guardian.timer, false, false);
+  expect(state.combat.health).toBe(73);
+  expect(guardian.timer).toBeGreaterThan(.85);
+});
+
+it('libera o anel da Matriarca a meia vida e poupa o centro', () => {
+  const { state, player, combat } = setup();
+  state.builds.westBridge.built = true;
+  state.combat.defeats.dockGuardian = 1;
+  combat.update(state, player, .05, false, false);
+  const matriarch = combat.enemies.find(enemy => enemy.kind === 'crystalMatriarch')!;
+  matriarch.lastAttack = ENEMY_DUELS.crystalMatriarch.attacks[1];
+  matriarch.health /= 2;
+  Object.assign(player, { x: matriarch.x + 44, y: matriarch.y });
+  combat.update(state, player, .05, false, false);
+  expect(matriarch.attack?.area.shape.kind).toBe('ring');
+  combat.update(state, player, matriarch.timer, false, false);
+  expect(state.combat.health).toBe(100);
 });

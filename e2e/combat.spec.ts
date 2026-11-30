@@ -10,7 +10,9 @@ async function startGame(page: Page): Promise<void> {
 }
 
 const advance = (page: Page, seconds: number) => page.evaluate(seconds => {
-  window.gameApp.loop.stepSimulation(seconds);
+  for (let remaining = seconds; remaining > .001; remaining -= .025) {
+    window.gameApp.loop.stepSimulation(Math.min(.025, remaining));
+  }
   window.gameApp.render();
 }, seconds);
 
@@ -83,10 +85,10 @@ test('joga o Corvo e o Gremlin e recupera os itens depois de recarregar', async 
 
   await placePlayerNear(page, 'gremlin', 21);
   await advance(page, 1.4);
-  await expect(page.locator('#hudHealth')).toHaveText('82/100');
+  await expect(page.locator('#hudHealth')).toHaveText('85/100');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await startGame(page);
-  await expect(page.locator('#hudHealth')).toHaveText('82/100');
+  await expect(page.locator('#hudHealth')).toHaveText('85/100');
 
   await page.evaluate(() => {
     const app = window.gameApp;
@@ -126,7 +128,7 @@ test('joga o Corvo e o Gremlin e recupera os itens depois de recarregar', async 
     const app = window.gameApp;
     return { gremlin: app.combatSystem.enemies.find(enemy => enemy.kind === 'gremlin'), node: app.services.worldSystem.nodes.at(-1)?.hp };
   });
-  expect(coexist.gremlin?.state).toBe('flee');
+  expect(coexist.gremlin?.state).not.toBe('flee');
   expect(coexist.gremlin?.health).toBeLessThan(ENEMIES.gremlin.health);
   expect(coexist.node).toBeLessThan(nodeHp);
 
@@ -185,4 +187,92 @@ test('joga as criaturas regionais e desbloqueia os bosses em sequência', async 
   expect(await page.evaluate(() => window.gameApp.state.combat.defeats)).toMatchObject({
     golem: 1, moth: 1, owl: 1, dockGuardian: 1, crystalMatriarch: 1
   });
+});
+
+
+async function walkVertically(page: Page, isMobile: boolean, direction: -1 | 1, seconds: number): Promise<void> {
+  if (isMobile) {
+    const joystick = page.locator('#touchJoystickZone');
+    await joystick.evaluate((element, direction) => {
+      const rect = element.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      for (const [type, offset] of [['touchstart', 0], ['touchmove', 38 * direction]] as const) {
+        const touch = new Touch({ identifier: 72, target: element, clientX: x, clientY: y + offset });
+        element.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, changedTouches: [touch] }));
+      }
+    }, direction);
+    await advance(page, seconds);
+    await joystick.evaluate(element => {
+      const touch = new Touch({ identifier: 72, target: element, clientX: 0, clientY: 0 });
+      element.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [touch] }));
+    });
+    return;
+  }
+  const key = direction < 0 ? 'w' : 's';
+  await page.keyboard.down(key);
+  await advance(page, seconds);
+  await page.keyboard.up(key);
+}
+
+test('escapa das investidas andando e contra-ataca durante a recuperação', async ({ page, isMobile }, testInfo) => {
+  test.setTimeout(90_000);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await startGame(page);
+  const encounters = [
+    { kind: 'gremlin', gap: 55, time: .23, direction: -1 },
+    { kind: 'golem', gap: 85, time: .28, direction: -1 },
+    { kind: 'dockGuardian', gap: 109, time: .28, direction: 1 },
+    { kind: 'crystalMatriarch', gap: 110, time: .28, direction: -1 }
+  ] as const;
+
+  for (const { kind, gap, time, direction } of encounters) {
+    await test.step(kind, async () => {
+      await page.evaluate(kind => {
+        const app = window.gameApp;
+        app.state.tutorialStep = 'done';
+        app.state.combat.defeats.golem = 1;
+        app.state.combat.defeats.dockGuardian = 1;
+        for (const id of ['eastBridge', 'westBridge', 'northBridge', 'sawmill']) app.state.builds[id].built = true;
+        app.state.combat.health = 100;
+        app.combatSystem.reset(app.state);
+        Object.assign(app.player, { x: 95, y: 32, invulnTimer: 0, dashCooldown: 1.45, cooldownTimer: 0 });
+        app.clock.setSimulatedHour(12);
+        app.loop.stepSimulation(.025);
+        const enemy = app.combatSystem.enemies.find(enemy => enemy.kind === kind)!;
+        // Bring the Gremlin out from the sawmill so both control layouts have room to sidestep.
+        if (kind === 'gremlin') Object.assign(enemy, { y: 139, home: { x: enemy.x, y: 139 } });
+      }, kind);
+      const hit = () => isMobile ? page.locator('#touchBtnHit').tap() : page.keyboard.press('Space');
+      const status = () => page.evaluate(kind => {
+        const app = window.gameApp;
+        const enemy = app.combatSystem.enemies.find(enemy => enemy.kind === kind)!;
+        const { player } = app;
+        return {
+          health: app.state.combat.health, enemyHealth: enemy.health, shape: enemy.attack?.area.shape,
+          timer: enemy.timer, enemyState: enemy.state, y: player.y, dashCooldown: player.dashCooldown
+        };
+      }, kind);
+
+      await placePlayerNear(page, kind, gap);
+      await advance(page, .05);
+      const before = await status();
+      expect(before.shape?.kind).toBe('line');
+      expect(before.dashCooldown).toBeGreaterThan(0);
+      await advance(page, .10);
+      await page.screenshot({ path: testInfo.outputPath(kind + '-aviso-investida.png') });
+
+      await walkVertically(page, isMobile, direction, time);
+      expect(Math.abs((await status()).y - before.y)).toBeGreaterThan(22);
+      await advance(page, before.timer - .10 - time + .24);
+      const after = await status();
+      expect(after.health).toBe(100);
+      expect(after.enemyState).not.toBe('charge');
+      expect(after.timer).toBeGreaterThan(.25);
+
+      await walkVertically(page, isMobile, direction === -1 ? 1 : -1, .14);
+      await hit();
+      expect((await status()).enemyHealth).toBeLessThan(before.enemyHealth);
+    });
+  }
 });

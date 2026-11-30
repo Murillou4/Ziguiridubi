@@ -1,5 +1,9 @@
 import { ENEMIES, ENEMY_KINDS, FAINT_DROP_LIMIT } from '../config/combat.ts';
 import type { EnemyKind } from '../config/combat.ts';
+import { ENEMY_DUELS } from '../config/enemy-attacks.ts';
+import type { EnemyAttackDefinition } from '../config/enemy-attacks.ts';
+import { attackContains, clipCharge } from './enemy-attack-area.ts';
+import type { EnemyAttack, EnemyAttackArea } from './enemy-attack-area.ts';
 import { DRONE_SUPPORT } from '../config/droneFleet.ts';
 import { LEGENDARY_UPGRADE_IDS } from '../config/legendaryUpgrades.ts';
 import { BLUEPRINTS_DEF, WAREHOUSE_POSITION } from '../config/buildings.ts';
@@ -13,7 +17,7 @@ import type { GatheringSystem } from './GatheringSystem.ts';
 import type { DroneSystem } from './DroneSystem.ts';
 import type { WorldSystem } from './WorldSystem.ts';
 
-type EnemyState = 'idle' | 'pursue' | 'attack' | 'flee' | 'return';
+type EnemyState = 'idle' | 'pursue' | 'attack' | 'charge' | 'flee' | 'return';
 
 export interface EnemyEntity extends Position {
   kind: EnemyKind;
@@ -25,8 +29,14 @@ export interface EnemyEntity extends Position {
   hit: number;
   facing: number;
   recoil?: Position;
-  attackWindup?: number;
+  attack?: EnemyAttack;
+  lastAttack?: EnemyAttackDefinition;
+  chargeProgress?: number;
+  chargeContact?: boolean;
+  retreated?: boolean;
   strike?: number;
+  impactArea?: EnemyAttackArea;
+  sabotageCooldown?: number;
   target?: Target;
   stolen?: ResourceId;
   objective?: string;
@@ -43,6 +53,7 @@ const MACHINES = BLUEPRINTS_DEF.filter(bp => ['sawmill', 'furnace', 'gearWorksho
 const SAFE_RADIUS = 92;
 const LEASH = 225;
 const SUPPORT_RADIUS = 124;
+const CHARGE_SPEED = 880;
 const ESCAPE_TURNS = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2];
 
 export class CombatSystem {
@@ -175,11 +186,18 @@ export class CombatSystem {
       const def = ENEMIES[enemy.kind];
       enemy.hit = Math.max(0, enemy.hit - dt);
       if (enemy.strike) enemy.strike = Math.max(0, enemy.strike - dt);
+      if (!enemy.strike) delete enemy.impactArea;
+      if (enemy.sabotageCooldown) enemy.sabotageCooldown = Math.max(0, enemy.sabotageCooldown - dt);
       enemy.timer = Math.max(0, enemy.timer - dt);
       this.updateRecoil(state, enemy, dt);
       if (enemy.state === 'flee') {
         if (enemy.timer > 0 && distance(enemy, enemy.home) < LEASH &&
             this.runAway(state, enemy, enemy.target ?? player, def.speed * 1.38 * dt)) continue;
+        if (enemy.target?.player) {
+          enemy.state = 'idle';
+          enemy.timer = .30;
+          continue;
+        }
         this.releaseStolen(enemy);
         enemy.state = 'return';
         enemy.timer = 1.4;
@@ -197,23 +215,30 @@ export class CombatSystem {
         this.updateCrow(state, enemy, dt);
         continue;
       }
-      if (enemy.state === 'attack') {
-        if (enemy.timer > 0) continue;
-        this.finishAttack(state, player, enemy, dodging);
-        enemy.strike = .22;
-        enemy.state = 'idle';
-        enemy.timer = enemy.target?.player ? (def.boss && enemy.health <= def.health / 2 ? 0.46 : 0.9) : 12;
+      if (enemy.state === 'charge') {
+        this.advanceCharge(state, player, enemy, dt, dodging);
         continue;
       }
-      const radius = def.boss ? 192 : 141;
-      const playerInRange = distance(player, enemy.home) < LEASH &&
-        distance(player, enemy) < radius && distance(player, WAREHOUSE_POSITION) >= SAFE_RADIUS;
+      if (enemy.state === 'attack') {
+        if (enemy.timer > 0) continue;
+        if (enemy.attack) this.strikePlayer(state, player, enemy, dodging);
+        else {
+          this.finishSabotage(state, enemy);
+          enemy.strike = .22;
+          enemy.state = 'idle';
+          enemy.sabotageCooldown = 12;
+        }
+        continue;
+      }
+      const duel = ENEMY_DUELS[enemy.kind];
+      const radius = def.boss ? 205 : 176;
+      const playerInRange = distance(player, enemy) < radius && this.canAttackPlayer(player, enemy);
       const storm = enemy.kind === 'stormSpark';
       const equipment = (storm || enemy.kind === 'raider') ? machines.find(item => item.machineId === enemy.objective)
         : enemy.kind === 'gremlin' ? this.pickEquipment(enemy, machines) : undefined;
       const target: Target | undefined =
         playerInRange && (!storm || !inDefenseArea(state, 'crystalLantern', player)) &&
-        (!equipment || distance(player, enemy) < (storm ? 59 : 77))
+        (!equipment || enemy.target?.player || distance(player, enemy) < (storm ? 59 : 77))
           ? { x: player.x, y: player.y, player: true }
           : equipment;
       if (storm && target && inDefenseArea(state, 'crystalLantern', target) && distance(enemy, target) < 82) {
@@ -223,25 +248,43 @@ export class CombatSystem {
       }
       if (!target || distance(enemy, enemy.home) > LEASH) {
         enemy.state = 'idle';
+        delete enemy.target;
         this.move(state, enemy, enemy.home, def.speed * dt);
         continue;
       }
 
       enemy.target = target;
       enemy.facing = Math.sign(target.x - enemy.x) || enemy.facing;
-      const enraged = def.boss && enemy.health <= def.health / 2;
-      if (distance(enemy, target) <= def.range) {
-        if (enemy.timer > 0) {
-          enemy.state = 'idle';
-          continue;
+      const range = distance(enemy, target);
+      if (target.player && enemy.timer === 0) {
+        const enraged = def.boss && enemy.health <= def.health / 2;
+        const attacks = enraged && duel.secondPhaseAttack ? [...duel.attacks, duel.secondPhaseAttack] : duel.attacks;
+        const lastIndex = enemy.lastAttack ? attacks.indexOf(enemy.lastAttack) : -1;
+        for (let offset = 1; offset <= attacks.length; offset++) {
+          const definition = attacks[(lastIndex + offset) % attacks.length];
+          if (range > definition.triggerRange) continue;
+          const area = this.aimAttack(state, enemy, target, definition);
+          if (area.shape.kind === 'line' && !attackContains(area, target)) continue;
+          const followUp = enraged && area.shape.kind === 'line' ? duel.followUp : undefined;
+          this.beginAttack(enemy, { area, definition, followUp });
+          enemy.lastAttack = definition;
+          break;
         }
-        enemy.state = 'attack';
-        enemy.attackWindup = def.windup * (enraged ? 0.72 : 1);
-        enemy.timer = enemy.attackWindup;
-      } else {
-        enemy.state = 'pursue';
-        this.move(state, enemy, target, def.speed * (enraged ? 1.26 : 1) * dt);
+        if (enemy.attack) continue;
       }
+
+      if (range <= def.range) {
+        enemy.state = 'idle';
+        if (!target.player && enemy.timer === 0 && !enemy.sabotageCooldown) {
+          enemy.state = 'attack';
+          enemy.timer = def.windup;
+          delete enemy.recoil;
+        }
+        continue;
+      }
+
+      enemy.state = 'pursue';
+      this.move(state, enemy, target, (target.player ? duel.speed : def.speed) * dt);
     }
   }
 
@@ -289,41 +332,124 @@ export class CombatSystem {
       .sort((a, b) => distance(enemy, a) - distance(enemy, b))[0];
   }
 
-  private finishAttack(state: GameState, player: PlayerState, enemy: EnemyEntity, dodging: boolean): void {
-    const target = enemy.target;
-    if (!target) return;
-    const position = target.player ? player : target.drone ?? target;
-    const def = ENEMIES[enemy.kind];
-    if (distance(enemy, position) > def.range + 9) return;
+  private aimAttack(
+    state: GameState, enemy: EnemyEntity, target: Position, definition: EnemyAttackDefinition
+  ): EnemyAttackArea {
+    const origin = { x: enemy.x, y: enemy.y };
+    const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
+    const { shape } = definition;
+    const aimedShape = shape.kind === 'line' && shape.charge
+      ? { ...shape, length: Math.min(shape.length, Math.max(48, distance(origin, target) + 24)) }
+      : shape;
+    return clipCharge({ origin, angle, shape: aimedShape }, (x, y) => this.canChargeTo(state, enemy, x, y));
+  }
 
-    if (enemy.kind === 'stormSpark' && inDefenseArea(state, 'crystalLantern', position)) return;
-    const shield = this.findShield(state, position);
-    if (target.player) {
-      if (dodging || player.dashTimer > 0 || player.invulnTimer > 0 ||
-          distance(player, WAREHOUSE_POSITION) < SAFE_RADIUS) return;
-      const damage = shield ? Math.ceil(def.damage / 2) : def.damage;
-      state.combat.health = Math.max(0, state.combat.health - damage);
-      player.invulnTimer = 0.78;
-      player.moveTarget = null;
-      this.impact(player, damage, '#ff8f81', 'hurt');
-      if (state.combat.health === 0) this.faint(state, player);
-      else {
-        const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
-        player.vx = Math.cos(angle) * 245;
-        player.vy = Math.sin(angle) * 245;
-        this.events.emit('ui:hud');
-        this.events.emit('save:request', { silent: true });
-      }
-    } else {
-      const equipment = target.drone ?? target.machine;
-      if (!equipment || equipment.disabledFor) return;
-      if (!shield && target.drone) this.disableEquipment({ x: position.x, y: position.y, drone: target.drone }, 7);
-      if (!shield && target.machine && target.machineId) this.disableEquipment({ x: position.x, y: position.y, machine: target.machine, machineId: target.machineId }, 7);
-      this.events.emit('fx:floatingText', {
-        ...position, y: position.y - 26, text: shield ? 'Protegido' : 'Desativado · 7 s', color: shield ? '#a5e8f9' : '#f7ae77'
-      });
-      this.events.emit('sound:combat', { kind: shield ? 'hit' : 'hurt' });
+  private canChargeTo(state: GameState, enemy: EnemyEntity, x: number, y: number): boolean {
+    return Math.hypot(x - enemy.home.x, y - enemy.home.y) < LEASH && this.world.isPointWalkable(state, x, y);
+  }
+
+  private beginAttack(enemy: EnemyEntity, attack: EnemyAttack): void {
+    enemy.attack = attack;
+    enemy.state = 'attack';
+    enemy.timer = attack.definition.windup;
+    enemy.facing = Math.sign(Math.cos(attack.area.angle)) || enemy.facing;
+    delete enemy.recoil;
+  }
+
+  private strikePlayer(state: GameState, player: PlayerState, enemy: EnemyEntity, dodging: boolean): void {
+    const attack = enemy.attack!;
+    const { area, definition } = attack;
+    enemy.strike = .22;
+    if (area.shape.kind === 'line' && area.shape.charge) {
+      enemy.state = 'charge';
+      enemy.chargeProgress = 0;
+      enemy.chargeContact = false;
+      return;
     }
+    enemy.impactArea = area;
+    if (attackContains(area, player)) this.damagePlayer(state, player, enemy, area.origin, definition.damageScale, dodging);
+    this.recoverFromAttack(state, player, enemy);
+  }
+
+  private advanceCharge(state: GameState, player: PlayerState, enemy: EnemyEntity, dt: number, dodging: boolean): void {
+    const attack = enemy.attack!;
+    const { area, definition } = attack;
+    const { origin, angle, shape } = area;
+    if (shape.kind !== 'line') return;
+    const previous = enemy.chargeProgress ?? 0;
+    const intended = Math.min(shape.length - previous, CHARGE_SPEED * dt);
+    const slice = clipCharge({ origin: { x: enemy.x, y: enemy.y }, angle, shape: { ...shape, length: intended } },
+      (x, y) => this.canChargeTo(state, enemy, x, y));
+    if (slice.shape.kind !== 'line') return;
+    const travelled = slice.shape.length;
+    const progress = previous + travelled;
+    if (travelled > 0 && !enemy.chargeContact && attackContains(slice, player)) {
+      enemy.chargeContact = true;
+      this.damagePlayer(state, player, enemy, slice.origin, attack.followUp ? .75 : definition.damageScale, dodging);
+    }
+    enemy.x = origin.x + Math.cos(angle) * progress;
+    enemy.y = origin.y + Math.sin(angle) * progress;
+    enemy.chargeProgress = progress;
+    if (travelled < intended || progress >= shape.length - .001) this.recoverFromAttack(state, player, enemy);
+  }
+
+  private recoverFromAttack(state: GameState, player: PlayerState, enemy: EnemyEntity): void {
+    const { definition, followUp } = enemy.attack!;
+    delete enemy.attack;
+    delete enemy.chargeProgress;
+    delete enemy.chargeContact;
+    if (followUp && this.canAttackPlayer(player, enemy) && distance(enemy, player) <= followUp.triggerRange) {
+      this.beginAttack(enemy, { definition: followUp, area: this.aimAttack(state, enemy, player, followUp) });
+      return;
+    }
+    enemy.state = 'idle';
+    enemy.timer = definition.recovery;
+  }
+
+  private canAttackPlayer(player: Position, enemy: EnemyEntity): boolean {
+    return distance(player, enemy.home) < LEASH && distance(player, WAREHOUSE_POSITION) >= SAFE_RADIUS;
+  }
+
+  private damagePlayer(
+    state: GameState, player: PlayerState, enemy: EnemyEntity, origin: Position, scale: number, dodging: boolean
+  ): void {
+    if (dodging || player.dashTimer > 0 || player.invulnTimer > 0 || !this.canAttackPlayer(player, enemy)) return;
+    if (enemy.kind === 'stormSpark' && inDefenseArea(state, 'crystalLantern', player)) return;
+    const shield = this.findShield(state, player);
+    const damage = Math.round(ENEMIES[enemy.kind].damage * scale);
+    const inflicted = shield ? Math.ceil(damage / 2) : damage;
+    state.combat.health = Math.max(0, state.combat.health - inflicted);
+    player.invulnTimer = 0.78;
+    player.moveTarget = null;
+    this.impact(player, inflicted, '#ff8f81', 'hurt');
+    if (shield) this.spendShield(shield);
+    if (state.combat.health === 0) this.faint(state, player);
+    else {
+      const angle = Math.atan2(player.y - origin.y, player.x - origin.x);
+      player.vx = Math.cos(angle) * 245;
+      player.vy = Math.sin(angle) * 245;
+      this.events.emit('ui:hud');
+      this.events.emit('save:request', { silent: true });
+    }
+  }
+
+  private finishSabotage(state: GameState, enemy: EnemyEntity): void {
+    const target = enemy.target;
+    if (!target || target.player) return;
+    const position = target.drone ?? target;
+    if (distance(enemy, position) > ENEMIES[enemy.kind].range + 9) return;
+    if (enemy.kind === 'stormSpark' && inDefenseArea(state, 'crystalLantern', position)) return;
+    const equipment = target.drone ?? target.machine;
+    if (!equipment || equipment.disabledFor) return;
+    const shield = this.findShield(state, position);
+    if (!shield && target.drone) this.disableEquipment({ x: position.x, y: position.y, drone: target.drone }, 7);
+    if (!shield && target.machine && target.machineId) {
+      this.disableEquipment({ x: position.x, y: position.y, machine: target.machine, machineId: target.machineId }, 7);
+    }
+    this.events.emit('fx:floatingText', {
+      ...position, y: position.y - 26, text: shield ? 'Protegido' : 'Desativado · 7 s', color: shield ? '#a5e8f9' : '#f7ae77'
+    });
+    this.events.emit('sound:combat', { kind: shield ? 'hit' : 'hurt' });
     if (shield) this.spendShield(shield);
   }
 
@@ -379,13 +505,22 @@ export class CombatSystem {
       this.events.emit('save:request', { silent: true });
       return;
     }
-    if (enemy.kind === 'crow' || enemy.kind === 'gremlin') {
+    const gremlinRetreat = enemy.kind === 'gremlin' && playerHit && !enemy.retreated &&
+      enemy.health <= ENEMIES.gremlin.health / 3;
+    if (enemy.kind === 'crow' || (enemy.kind === 'gremlin' && !playerHit) || gremlinRetreat) {
       enemy.state = 'flee';
-      enemy.timer = 1.25;
-      enemy.target = { x: source.x, y: source.y };
+      enemy.timer = gremlinRetreat ? .48 : 1.25;
+      enemy.target = { x: source.x, y: source.y, player: gremlinRetreat ? true : undefined };
+      if (gremlinRetreat) enemy.retreated = true;
+      delete enemy.attack;
+      delete enemy.chargeProgress;
+      delete enemy.chargeContact;
       return;
     }
-    if (enemy.state === 'attack') return;
+    if (playerHit && enemy.target && !enemy.target.player && enemy.state !== 'attack') {
+      enemy.target = { x: source.x, y: source.y, player: true };
+    }
+    if (enemy.state === 'attack' || enemy.state === 'charge') return;
     const angle = Math.atan2(enemy.y - source.y, enemy.x - source.x);
     const distance = ENEMIES[enemy.kind].boss ? 5 : 12;
     enemy.recoil = { x: Math.cos(angle) * distance, y: Math.sin(angle) * distance };

@@ -3,6 +3,7 @@ import { drawDockGuardian } from './dock-guardian.ts';
 import { paintGremlin } from './rust-creatures.ts';
 import { ENEMIES } from '../config/combat.ts';
 import type { EnemyKind } from '../config/combat.ts';
+import type { AttackShape } from '../config/enemy-attacks.ts';
 import type { PlayerState } from '../domain/types.ts';
 import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
 import { drawBird, drawInsect } from './world-fauna.ts';
@@ -42,6 +43,84 @@ function contour(ctx: CanvasRenderingContext2D, color: string, points: number[][
   ctx.stroke();
 }
 
+function traceAttack(ctx: CanvasRenderingContext2D, shape: AttackShape): void {
+  ctx.beginPath();
+  switch (shape.kind) {
+    case 'circle':
+      ctx.arc(0, 0, shape.radius, 0, Math.PI * 2);
+      break;
+    case 'arc':
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, shape.radius, -shape.halfAngle, shape.halfAngle);
+      ctx.closePath();
+      break;
+    case 'line':
+      ctx.rect(0, -shape.halfWidth, shape.length, shape.halfWidth * 2);
+      break;
+    case 'ring':
+      ctx.arc(0, 0, shape.radius, 0, Math.PI * 2);
+      ctx.moveTo(shape.innerRadius, 0);
+      ctx.arc(0, 0, shape.innerRadius, 0, Math.PI * 2, true);
+      break;
+  }
+}
+
+function windupProgress(enemy: EnemyEntity): number {
+  if (enemy.state !== 'attack') return 0;
+  const duration = enemy.attack?.definition.windup ?? ENEMIES[enemy.kind].windup;
+  return duration > 0 ? Math.max(0, Math.min(1, 1 - enemy.timer / duration)) : 0;
+}
+
+export function renderEnemyTelegraphs(ctx: CanvasRenderingContext2D, enemies: readonly EnemyEntity[], view: ViewRect): void {
+  for (const enemy of enemies) {
+    const active = enemy.state === 'attack' || enemy.state === 'charge';
+    if (!active && !enemy.impactArea) continue;
+    const { origin, angle, shape } = (active ? enemy.attack?.area : enemy.impactArea) ?? {
+      origin: enemy, angle: 0, shape: { kind: 'circle', radius: ENEMIES[enemy.kind].range + 9 } as const
+    };
+    const extent = shape.kind === 'line' ? Math.hypot(shape.length, shape.halfWidth) : shape.radius;
+    if (origin.x + extent < view.x0 || origin.x - extent > view.x1 ||
+        origin.y + extent < view.y0 || origin.y - extent > view.y1) continue;
+    const charging = enemy.state === 'charge';
+    const progress = charging ? 1 : windupProgress(enemy);
+    ctx.save();
+    ctx.translate(origin.x, origin.y);
+    ctx.rotate(angle);
+    traceAttack(ctx, shape);
+    if (!active) {
+      ctx.globalAlpha *= Math.min(1, (enemy.strike ?? 0) / .22);
+      ctx.fillStyle = shape.kind === 'ring' ? 'rgba(228, 153, 255, .44)' : 'rgba(255, 140, 89, .42)';
+      ctx.fill('evenodd');
+      ctx.restore();
+      continue;
+    }
+    ctx.fillStyle = shape.kind === 'ring'
+      ? 'rgba(179, 99, 214, .22)'
+      : 'rgba(218, 90, 63, .17)';
+    ctx.fill('evenodd');
+    ctx.strokeStyle = '#4d2625';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.strokeStyle = shape.kind === 'ring' ? '#ecbaff' : '#ffd09c';
+    ctx.lineWidth = 1.4 + progress * .9;
+    ctx.stroke();
+    ctx.save();
+    ctx.clip('evenodd');
+    ctx.fillStyle = shape.kind === 'ring' ? 'rgba(228, 153, 255, .28)' : 'rgba(255, 140, 89, .32)';
+    if (shape.kind === 'line') {
+      ctx.fillRect(0, -shape.halfWidth, charging ? enemy.chargeProgress ?? 0 : shape.length * progress,
+        shape.halfWidth * 2);
+    } else {
+      ctx.beginPath();
+      const inside = shape.kind === 'ring' ? shape.innerRadius : 0;
+      ctx.arc(0, 0, inside + (shape.radius - inside) * progress, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+}
+
 export function renderEnemies(
   ctx: CanvasRenderingContext2D, enemies: readonly EnemyEntity[], player: PlayerState, view: ViewRect, time: number
 ): void {
@@ -53,12 +132,11 @@ export function renderEnemies(
     const flying = kind === 'stormSpark' || kind === 'moth' || kind === 'owl' || kind === 'crystalMatriarch';
     const fleeing = enemy.state === 'flee';
     const walkingHome = kind === 'crow' && enemy.state === 'idle' && Math.hypot(x - enemy.home.x, y - enemy.home.y) > 1;
-    const moving = walkingHome || fleeing || enemy.state === 'pursue' || (enemy.state === 'return' && enemy.timer === 0);
+    const moving = walkingHome || fleeing || enemy.state === 'pursue' || enemy.state === 'charge' ||
+      (enemy.state === 'return' && enemy.timer === 0);
     const s = def.radius / 18;
     const flyingCrow = kind === 'crow' && fleeing;
-    const windupDuration = enemy.attackWindup ?? def.windup;
-    const windup = enemy.state === 'attack' && windupDuration > 0
-      ? Math.max(0, Math.min(1, 1 - enemy.timer / windupDuration)) : 0;
+    const windup = windupProgress(enemy);
     let lift = 0;
     if (flyingCrow) {
       const duration = enemy.stolen ? 5 : 1.25;
@@ -75,21 +153,6 @@ export function renderEnemies(
     ctx.beginPath();
     ctx.ellipse(0, 0, def.radius * 0.8, def.radius * 0.24, 0, 0, Math.PI * 2);
     ctx.fill();
-    if (enemy.state === 'attack') {
-      ctx.beginPath();
-      ctx.arc(0, 0, def.range + 9, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(199, 96, 71, ${.1 + windup * .16})`;
-      ctx.fill();
-      ctx.strokeStyle = '#f7ab7970';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0, 0, def.range + 9, -Math.PI / 2, -Math.PI / 2 + windup * Math.PI * 2);
-      ctx.strokeStyle = '#ffd097';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-    }
-
     ctx.save();
     ctx.translate(0, -lift - (kind === 'crow' ? 0 : 9 * s));
     ctx.scale(s * enemy.facing, s);
