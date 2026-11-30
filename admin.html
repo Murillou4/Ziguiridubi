@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel admin — Ziguiridubi</title>
+  <link rel="stylesheet" href="/src/ui/vale-ui.css">
+  <link rel="stylesheet" href="/src/ui/admin.css">
+</head>
+<body class="admin-page">
+  <header class="admin-header">
+    <a href="./">← Voltar ao Ziguiridubi</a>
+    <div class="admin-actions">
+      <span id="adminAccount" hidden></span>
+      <button id="adminExit" type="button" hidden>Sair da conta</button>
+    </div>
+  </header>
+  <main class="admin-main">
+    <h1>Painel admin</h1>
+    <section id="adminAccess" class="admin-access" aria-label="Acesso ao painel">
+      <p id="adminAccessStatus" role="status">Verificando sua conta…</p>
+      <button id="adminLogin" class="admin-primary" type="button" hidden>Entrar com Google</button>
+    </section>
+    <div id="adminWorkspace" hidden>
+      <section class="admin-online" aria-labelledby="onlineGoogleTitle">
+        <h2 id="onlineGoogleTitle">Jogadores online com Google</h2>
+        <p id="onlineGoogleStatus" class="admin-muted" role="status"></p>
+        <ul id="onlineGoogleList"></ul>
+      </section>
+      <form id="playerLookup" aria-label="Buscar partida">
+        <label for="playerUid">ID de jogador</label>
+        <div class="admin-lookup">
+          <input id="playerUid" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"
+            maxlength="128" required aria-describedby="playerUidHelp">
+          <button class="admin-primary" type="submit">Buscar partida</button>
+        </div>
+        <p id="playerUidHelp" class="admin-muted">O jogador pode copiar o ID no menu Salvar após entrar com Google.</p>
+      </form>
+      <p id="adminResult" class="admin-result" role="status" tabindex="-1"></p>
+      <form id="playerEditor" class="admin-editor" hidden>
+        <div class="admin-save-header">
+          <div>
+            <h2>Partida na nuvem</h2>
+            <p id="loadedUid" class="admin-uid" tabindex="-1"></p>
+            <p id="loadedRevision" class="admin-muted"></p>
+          </div>
+          <div class="admin-actions">
+            <button id="downloadPlayerBackup" type="button">Baixar backup da nuvem</button>
+            <button id="importPlayerBackup" type="button">Carregar backup JSON</button>
+            <input id="playerBackupFile" type="file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <fieldset id="adminResources">
+          <legend>Recursos do armazém</legend>
+          <div id="adminResourceGrid" class="admin-resource-grid"></div>
+        </fieldset>
+        <details class="admin-advanced">
+          <summary>Editar JSON completo</summary>
+          <label for="playerPayload">Progresso da partida</label>
+          <textarea id="playerPayload" rows="16" spellcheck="false" autocapitalize="off"></textarea>
+        </details>
+        <div class="admin-actions">
+          <button id="savePlayer" class="admin-primary" type="submit">Salvar alterações</button>
+          <button id="resetPlayer" class="admin-reset" type="button">Zerar progresso</button>
+        </div>
+      </form>
+    </div>
+  </main>
+  <dialog id="confirmSave" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 id="confirmTitle">Atualizar partida na nuvem?</h2>
+      <p id="confirmPlayer" class="admin-uid"></p>
+      <p id="confirmReset" class="admin-muted" hidden>Recursos, construções, melhorias e o restante do progresso serão substituídos por uma jornada inicial.</p>
+      <div class="admin-actions">
+        <button value="cancel" autofocus>Cancelar</button>
+        <button value="confirm" class="admin-primary">Confirmar atualização</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/src/app/admin.ts"></script>
+</body>
+</html>

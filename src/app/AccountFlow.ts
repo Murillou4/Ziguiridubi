@@ -24,9 +24,11 @@ export class AccountFlow {
   private gateway?: AccountGateway;
   private session?: CloudSaveSync;
   private identity: AccountIdentity | null = null;
+  private admin = false;
   private stage: Stage = 'ready';
   private status?: CloudStatus;
   private message = '';
+  private copyMessage = '';
   private busy = false;
   private generation = 0;
   private panels: HTMLElement[] = [];
@@ -34,6 +36,10 @@ export class AccountFlow {
   private stagedSession?: CloudSaveSync;
 
   constructor(private saves: SaveService, private actions: AccountActions) {}
+
+  renewPresence(): Promise<void> | undefined {
+    if (this.identity) return this.gateway?.renewPresence(this.identity.uid);
+  }
 
   init(): void {
     if (!cloudConfigured) return;
@@ -43,8 +49,15 @@ export class AccountFlow {
       panel.innerHTML = `
         <strong data-account-name></strong>
         <p class="account-status" data-account-status role="status"></p>
+        <label class="account-player-id" data-account-player-id hidden>
+          <span>Seu ID de jogador</span>
+          <input readonly spellcheck="false" autocomplete="off">
+        </label>
+        <p data-account-copy-status class="account-status" role="status" hidden></p>
         <div class="account-actions">
           <button type="button" data-account-action="login">Entrar com Google</button>
+          <button type="button" data-account-action="copy">Copiar meu ID</button>
+          <a href="./admin.html" data-account-admin hidden>Painel admin</a>
           <button type="button" data-account-action="sync">Sincronizar agora</button>
           <button type="button" data-account-action="logout">Sair da conta</button>
           <button type="button" data-account-action="retry">Tentar de novo</button>
@@ -57,6 +70,7 @@ export class AccountFlow {
       panel.addEventListener('click', event => {
         if (!(event.target instanceof HTMLButtonElement)) return;
         const action = event.target.dataset.accountAction;
+        if (action === 'copy') { void this.copyPlayerId(panel); return; }
         if (action) void this.act(action);
       });
     }
@@ -77,9 +91,16 @@ export class AccountFlow {
         if (this.connected && identity?.uid === this.identity?.uid) return;
         const first = !this.connected;
         this.connected = true;
+        this.admin = false;
+        this.copyMessage = '';
         if (identity) {
           if (!first) this.actions.leaveGame();
           void this.openAccount(identity);
+          void this.gateway?.isAdmin(identity.uid).then(admin => {
+            if (this.identity !== identity) return;
+            this.admin = admin;
+            this.paint();
+          }).catch(() => { /* Saves still work if the admin check is unavailable. */ });
         } else {
           this.generation++;
           if (!first) this.actions.leaveGame();
@@ -152,6 +173,23 @@ export class AccountFlow {
     this.paint();
   }
 
+  private async copyPlayerId(panel: HTMLElement): Promise<void> {
+    if (!this.identity) return;
+    const identity = this.identity;
+    const input = panel.querySelector<HTMLInputElement>('[data-account-player-id] input')!;
+    try {
+      await navigator.clipboard.writeText(identity.uid);
+      if (this.identity !== identity) return;
+      this.copyMessage = 'ID de jogador copiado.';
+    } catch {
+      if (this.identity !== identity) return;
+      input.focus();
+      input.select();
+      this.copyMessage = 'ID selecionado. Use a opção de copiar do navegador.';
+    }
+    this.paint();
+  }
+
   private async act(action: string): Promise<void> {
     if (this.busy) return;
     switch (action) {
@@ -193,6 +231,7 @@ export class AccountFlow {
       case 'local':
       case 'cloud':
         if (!this.session?.conflict) return;
+        if (action === 'local' && this.session.conflict.adminChanged) return;
         this.actions.checkpoint();
         const selected = this.session.resolveConflict(action);
         if (action === 'cloud') this.actions.load(selected);
@@ -212,20 +251,32 @@ export class AccountFlow {
     const ready = this.stage === 'ready';
     const conflict = this.session?.conflict;
     const cloudText = conflict
-      ? `Neste dispositivo: ${this.formatDate(conflict.local.timestamp)} · Na nuvem: ${this.formatDate(conflict.remote?.updatedAt)}`
+      ? conflict.adminChanged
+        ? 'Sua partida na nuvem foi atualizada pela administração. Use a partida da nuvem para continuar. Você pode baixar a cópia local.'
+        : `Neste dispositivo: ${this.formatDate(conflict.local.timestamp)} · Na nuvem: ${this.formatDate(conflict.remote?.updatedAt)}`
       : this.status ? STATUS_TEXT[this.status] : 'Salvamento neste navegador';
     const text = this.message || cloudText;
     for (const panel of this.panels) {
       panel.querySelector('[data-account-name]')!.textContent = this.identity?.name ?? 'Visitante';
+      const id = panel.querySelector<HTMLElement>('[data-account-player-id]')!;
+      id.hidden = !loggedIn;
+      const input = id.querySelector('input')!;
+      const playerUid = this.identity?.uid ?? '';
+      if (input.value !== playerUid) input.value = playerUid;
+      const copyStatus = panel.querySelector<HTMLElement>('[data-account-copy-status]')!;
+      copyStatus.hidden = !this.copyMessage;
+      if (copyStatus.textContent !== this.copyMessage) copyStatus.textContent = this.copyMessage;
+      panel.querySelector<HTMLElement>('[data-account-admin]')!.hidden = !this.admin;
       const element = panel.querySelector('[data-account-status]')!;
       if (element.textContent !== text) element.textContent = text;
       const visible = {
         login: !loggedIn && ready,
+        copy: loggedIn,
         logout: loggedIn && this.stage !== 'loading',
         sync: loggedIn && ready && !conflict,
         retry: this.stage === 'failed',
         import: this.stage === 'import', fresh: this.stage === 'import',
-        local: Boolean(conflict), cloud: Boolean(conflict), backup: Boolean(conflict)
+        local: Boolean(conflict && !conflict.adminChanged), cloud: Boolean(conflict), backup: Boolean(conflict)
       };
       panel.querySelectorAll<HTMLButtonElement>('[data-account-action]').forEach(button => {
         button.hidden = !visible[button.dataset.accountAction as keyof typeof visible];
@@ -235,7 +286,7 @@ export class AccountFlow {
     const badge = document.getElementById('cloudSaveStatus');
     if (badge) {
       badge.hidden = !loggedIn || (!conflict && this.status !== 'error');
-      badge.textContent = conflict ? 'Conflito no save · abra Salvar' : cloudText;
+      badge.textContent = conflict?.adminChanged ? 'Save atualizado · abra Salvar' : conflict ? 'Conflito no save · abra Salvar' : cloudText;
     }
   }
 

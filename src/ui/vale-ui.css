@@ -89,11 +89,11 @@ button { -webkit-tap-highlight-color: transparent; }
   font-size: .75rem;
   text-align: left;
 }
-.account-panel[hidden], .account-panel button[hidden], .cloud-save-status[hidden] { display: none; }
+.account-panel[hidden], .account-panel [hidden], .cloud-save-status[hidden], .online-players[hidden] { display: none; }
 .account-panel strong { font-weight: 700; overflow-wrap: anywhere; }
 .account-status { margin-block: 3px 7px; color: var(--vale-muted); overflow-wrap: anywhere; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.account-actions button {
+.account-actions :is(button, a) {
   padding: 6px 9px;
   border: 1px solid var(--vale-line);
   border-radius: 6px;
@@ -101,7 +101,18 @@ button { -webkit-tap-highlight-color: transparent; }
   color: var(--vale-ink);
   font-weight: 650;
 }
-.account-actions button:not(:disabled):hover { background: var(--vale-sand); }
+.account-actions :is(button, a):not(:disabled):hover { background: var(--vale-sand); }
+.account-player-id { display: grid; gap: 3px; margin-block: 8px; }
+.account-player-id input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--vale-line);
+  border-radius: 3px;
+  padding: 4px 6px;
+  background: var(--vale-inset);
+  color: var(--vale-ink);
+  font-family: var(--vale-numbers);
+}
 .account-actions button:disabled, #btnStartGame:disabled { opacity: .65; }
 .title-account { width: min(350px, calc(100vw - 36px)); }
 .cloud-save-status { margin-top: 4px; font-size: .66rem; color: #e5bc84; }
@@ -1032,6 +1043,18 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
 }
 .hud-save-feedback .vale-chip { padding: 3px 6px; font-size: .66rem; }
 .hud-save-feedback .cloud-save-status { margin: 0; }
+.online-players { color: var(--vale-muted); }
+.online-players[data-connected] { color: var(--vale-moss-ink); }
+.online-players[data-connected]::before {
+  content: '';
+  display: inline-block;
+  width: .48em;
+  height: .48em;
+  margin-inline-end: .5em;
+  vertical-align: .12em;
+  border-radius: 50%;
+  background: currentColor;
+}
 .hud-objective {
   width: clamp(9rem, 24vw, 16rem);
   padding: 8px 10px;

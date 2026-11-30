@@ -1,0 +1,104 @@
+.admin-page {
+  margin: 0;
+  min-height: 100dvh;
+  background: #2b221c;
+  color: var(--vale-ink);
+  font: 1rem/1.5 var(--vale-copy);
+  color-scheme: dark;
+}
+.admin-page *, .admin-page *::before, .admin-page *::after { box-sizing: border-box; }
+.admin-page [hidden] { display: none !important; }
+.admin-header, .admin-main {
+  width: min(100% - 2rem, 66rem);
+  margin-inline: auto;
+}
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--vale-line);
+}
+.admin-header a, .admin-advanced summary { color: var(--vale-brass); }
+.admin-main { padding-block: clamp(1.5rem, 5vw, 3.5rem); }
+.admin-main h1 { margin: 0 0 1.5rem; font-size: clamp(2rem, 5vw, 3rem); line-height: 1.12; }
+.admin-page h2 { margin: 0 0 .25rem; font-size: 1.35rem; }
+.admin-page p { margin: 0; }
+.admin-muted { color: var(--vale-muted); font-size: .9rem; }
+.admin-page button, .admin-page input, .admin-page textarea {
+  min-height: 2.75rem;
+  border: 1px solid var(--vale-line);
+  border-radius: 5px;
+  padding: .55rem .8rem;
+  background: var(--vale-inset);
+  color: inherit;
+  font: inherit;
+}
+.admin-page button { background: var(--vale-paper); font-weight: 650; cursor: pointer; }
+.admin-page button:not(:disabled):hover { background: var(--vale-light); }
+.admin-page button:not(:disabled):active { transform: translateY(1px); }
+.admin-page button:disabled { opacity: .6; cursor: default; }
+.admin-page .admin-primary { background: var(--vale-brass); color: var(--vale-gold-ink); border-color: var(--vale-brass); }
+.admin-page .admin-primary:not(:disabled):hover { background: #ffe3a6; }
+.admin-page label { display: block; font-weight: 650; }
+.admin-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem;
+  max-width: 38rem;
+  margin-block: .35rem;
+}
+.admin-actions, .admin-access, .admin-save-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: center;
+}
+.admin-save-header { align-items: start; justify-content: space-between; }
+.admin-uid, #playerUid, #playerPayload, .admin-resource-grid input { font-family: var(--vale-numbers); overflow-wrap: anywhere; }
+.admin-page .admin-result { min-height: 1.5em; margin-block: 1rem; }
+.admin-online { margin-block-end: 1.5rem; border-bottom: 1px solid var(--vale-line); padding-block-end: 1rem; }
+#onlineGoogleList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: .5rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  list-style: none;
+  padding: 0 .25rem .25rem;
+  margin: .5rem 0 0;
+}
+#onlineGoogleList:empty { display: none; }
+#onlineGoogleList button { width: 100%; text-align: left; }
+#onlineGoogleList span { display: block; }
+.admin-page .admin-reset { color: var(--vale-clay-ink); }
+.admin-result[data-error] { color: var(--vale-clay-ink); }
+.admin-editor {
+  display: grid;
+  gap: 1.25rem;
+  border-top: 1px solid var(--vale-line);
+  padding-top: 1.25rem;
+}
+.admin-editor fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.admin-editor legend { font-size: 1.1rem; font-weight: 700; padding: 0 0 .5rem; }
+.admin-resource-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
+.admin-resource-grid input { width: 100%; margin-top: .2rem; }
+.admin-advanced { border-block: 1px solid var(--vale-line); padding-block: .7rem; }
+.admin-advanced summary { font-weight: 650; cursor: pointer; }
+.admin-advanced[open] summary { margin-bottom: .6rem; }
+#playerPayload { display: block; width: 100%; margin-block: .35rem; resize: vertical; font-size: .86rem; }
+.admin-page dialog {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  background: var(--vale-paper);
+  color: var(--vale-ink);
+  border: 1px solid var(--vale-line);
+  border-radius: 6px;
+}
+.admin-page dialog::backdrop { background: rgb(24 18 14 / 75%); }
+.admin-page dialog .admin-actions { justify-content: end; margin-top: 1rem; }
+@media (max-width: 420px) {
+  .admin-lookup { grid-template-columns: minmax(0, 1fr); }
+}

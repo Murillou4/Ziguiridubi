@@ -1,22 +1,56 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function googleAccount() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function isAdmin() {
+      return googleAccount() &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+    }
+    match /admins/{uid} {
+      allow get: if googleAccount() && request.auth.uid == uid;
+    }
     match /saves/{uid} {
       function ownsSave() {
-        return request.auth != null && request.auth.uid == uid;
+        return googleAccount() && request.auth.uid == uid;
       }
       function validSave() {
         let save = request.resource.data;
         return save.keys().hasAll(['revision', 'payloadJson', 'updatedAt', 'writeId']) &&
-          save.keys().hasOnly(['revision', 'payloadJson', 'updatedAt', 'writeId']) &&
+          save.keys().hasOnly(['revision', 'payloadJson', 'updatedAt', 'writeId', 'adminRevision']) &&
           save.revision is int && save.revision > 0 &&
           save.payloadJson is string && save.payloadJson.size() <= 131072 && save.payloadJson.size() > 0 &&
           save.writeId is string && save.writeId.size() == 36 &&
           save.updatedAt == request.time;
       }
-      allow get: if ownsSave();
-      allow create: if ownsSave() && validSave() && request.resource.data.revision == 1;
-      allow update: if ownsSave() && validSave() && request.resource.data.revision == resource.data.revision + 1;
+      function preservesAdminRevision() {
+        return request.resource.data.get('adminRevision', 0) == resource.data.get('adminRevision', 0);
+      }
+      function marksAdminRevision() {
+        return request.resource.data.get('adminRevision', 0) == request.resource.data.revision;
+      }
+      allow get: if ownsSave() || isAdmin();
+      allow create: if ownsSave() && validSave() && request.resource.data.revision == 1 &&
+        !('adminRevision' in request.resource.data);
+      allow update: if validSave() && request.resource.data.revision == resource.data.revision + 1 &&
+        ((ownsSave() && preservesAdminRevision()) || (isAdmin() && marksAdminRevision()));
+    }
+    match /googlePresence/{uid} {
+      allow list: if isAdmin();
+      allow create, update: if googleAccount() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['name', 'lastSeen']) &&
+        request.resource.data.name == request.auth.token.get('name', 'Conta Google') &&
+        request.resource.data.name is string && request.resource.data.name.size() <= 256 &&
+        request.resource.data.lastSeen == request.time;
+    }
+    match /presence/{uid} {
+      function anonymousSession() {
+        return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
+      }
+      allow list: if anonymousSession();
+      allow create, update: if anonymousSession() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['lastSeen']) && request.resource.data.lastSeen == request.time;
     }
   }
 }

@@ -117,7 +117,11 @@ export class SaveService {
   }
 
   downloadPayload(payload: SavePayload, filename = 'ziguiridubi-save.json'): void {
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    this.downloadRaw(JSON.stringify(payload, null, 2), filename);
+  }
+
+  downloadRaw(json: string, filename: string): void {
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

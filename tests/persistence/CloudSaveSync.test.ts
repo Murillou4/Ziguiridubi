@@ -60,6 +60,28 @@ describe('CloudSaveSync', () => {
     return session;
   }
 
+  it('keeps the local backup when a newer admin revision must be accepted', async () => {
+    const cloud = cloudFixture();
+    await cloud.write('player', 0, JSON.stringify(payload(2)), 'initial');
+    const session = open(cloud);
+    await session.start();
+    const update = await cloud.write('player', 1, JSON.stringify(payload(40)), 'admin');
+    if (!('saved' in update)) throw new Error('Missing admin update');
+    update.saved.adminRevision = 2;
+
+    session.checkpoint(payload(5));
+    await session.syncNow();
+    expect(session.conflict?.adminChanged).toBe(true);
+    expect(session.conflict?.local.state.storage.wood).toBe(5);
+    expect(session.resolveConflict('local')).toBeNull();
+    expect(session.conflict).toBeDefined();
+    expect(session.resolveConflict('cloud')?.state.storage.wood).toBe(40);
+
+    session.checkpoint(payload(41));
+    await session.syncNow();
+    expect(JSON.parse((await cloud.read('player'))!.payloadJson).state.storage.wood).toBe(41);
+  });
+
   it('restores escort and a decided travel encounter through checkpoints', async () => {
     const cloud = cloudFixture();
     const first = open(cloud);

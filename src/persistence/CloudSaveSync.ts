@@ -6,6 +6,7 @@ export interface CloudRecord {
   revision: number;
   writeId: string;
   updatedAt: number;
+  adminRevision?: number;
 }
 
 export interface CloudGateway {
@@ -29,7 +30,7 @@ interface Checkpoint {
 
 const INTERVAL = 45_000;
 const RETRY_INTERVAL = 60_000;
-const MAX_PAYLOAD = 128 * 1024;
+export const MAX_CLOUD_PAYLOAD_BYTES = 128 * 1024;
 
 function progressKey(payload: SavePayload): string {
   const { timestamp: _timestamp, ...progress } = payload;
@@ -128,7 +129,7 @@ export class CloudSaveSync {
   private connectedOnce = false;
   private signature?: string;
   private acknowledgedSignature?: string;
-  conflict?: { remote: CloudRecord | null; local: SavePayload };
+  conflict?: { remote: CloudRecord | null; local: SavePayload; adminChanged: boolean };
 
   constructor(
     private uid: string,
@@ -203,7 +204,7 @@ export class CloudSaveSync {
 
   resolveConflict(choice: 'local' | 'cloud'): SavePayload | null {
     const conflict = this.conflict;
-    if (!conflict) return null;
+    if (!conflict || (choice === 'local' && conflict.adminChanged)) return null;
     this.conflict = undefined;
     if (choice === 'cloud') {
       this.discardPending();
@@ -295,7 +296,9 @@ export class CloudSaveSync {
 
   private setConflict(remote: CloudRecord | null): void {
     if (remote) this.decode(remote);
-    this.conflict = { remote, local: this.checkpointData!.payload };
+    const checkpoint = this.checkpointData!;
+    this.conflict = { remote, local: checkpoint.payload,
+      adminChanged: (remote?.adminRevision ?? 0) > checkpoint.revision };
     this.status('conflict');
   }
 
@@ -330,7 +333,7 @@ export class CloudSaveSync {
       const active = this.checkpointData!;
       const attempt = active.attempt ?? { id: crypto.randomUUID(), payload: active.payload };
       const payloadJson = JSON.stringify(attempt.payload);
-      if (new TextEncoder().encode(payloadJson).length > MAX_PAYLOAD) { this.status('error'); return; }
+      if (new TextEncoder().encode(payloadJson).length > MAX_CLOUD_PAYLOAD_BYTES) { this.status('error'); return; }
       active.attempt = attempt;
       this.persistPending();
       this.status('syncing');

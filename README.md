@@ -24,7 +24,17 @@ Um save de visitante do `localhost` ou do [endereço anterior](https://oficina-d
 
 Para rodar somente com save local, basta iniciar o Vite sem variáveis Firebase. Para testar contas localmente, configure `.env.local` a partir de `.env.example` com um projeto `demo-oficina-do-vale`, valores fictícios para a chave e o ID de app, e `VITE_FIREBASE_EMULATORS=true`. Rode `firebase emulators:start --only auth,firestore --project demo-oficina-do-vale` em outro terminal.
 
-Para publicar, obtenha a configuração pública do aplicativo Web no console do Firebase e preencha `.env.production.local` a partir de `.env.example`. Use `ziguiridubi.web.app` como domínio de autenticação neste beta. Mantenha o login Google habilitado e autorize o domínio de publicação no Firebase Authentication. Rode `npm run build` e `firebase deploy --only firestore:rules,firestore:indexes,hosting:game --project oficina-do-vale-beta`.
+Para publicar, obtenha a configuração pública do aplicativo Web no console do Firebase e preencha `.env.production.local` a partir de `.env.example`. Use `ziguiridubi.web.app` como domínio de autenticação neste beta. Mantenha o login Google habilitado e autorize o domínio de publicação no Firebase Authentication. Rode `npm run build` e `firebase deploy --only auth,firestore:rules,firestore:indexes,hosting:game --project oficina-do-vale-beta`.
+
+### Painel admin e jogadores online
+
+Em **Salvar**, jogadores conectados podem copiar o próprio ID. Autorize a conta Google administradora criando, pelo console do Firestore, o documento `admins/<UID da conta administradora>` com o campo booleano `enabled` igual a `true`. Com essa conta conectada, abra **Painel admin** no jogo ou acesse `/admin.html`. Para revogar o acesso, desative o campo ou remova o documento.
+
+O painel busca uma partida na nuvem pelo ID e permite ajustar recursos, editar o JSON completo ou restaurar um backup. Se o jogador salvar entre a consulta e a edição, busque a partida de novo antes de confirmar. Jogadores com uma sessão antiga podem baixar a cópia local e usar a versão atualizada da nuvem.
+
+A lista de jogadores online no painel mostra nome e ID das contas Google que iniciaram a jornada e estiveram ativas nos últimos três minutos. Clique em uma conta para abrir seu save. A opção **Zerar progresso** substitui a partida por uma jornada inicial após confirmação e mantém as preferências de áudio.
+
+O contador usa uma identidade anônima separada do save e inclui visitantes que iniciaram a jornada. Ele representa sessões de navegador ativas nos últimos três minutos e atualiza aproximadamente a cada minuto.
 
 ## Verificações
 
