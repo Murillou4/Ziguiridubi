@@ -12,13 +12,14 @@ export interface EnemyAttackDefinition {
   windup: number;
   recovery: number;
   damageScale: number;
+  aerialImpact?: true;
+  followUp?: { attack: EnemyAttackDefinition; belowHalfHealth?: true };
 }
 
 interface EnemyDuel {
   speed: number;
   attacks: readonly EnemyAttackDefinition[];
   secondPhaseAttack?: EnemyAttackDefinition;
-  followUp?: EnemyAttackDefinition;
 }
 
 function arc(radius: number, degrees: number, windup: number, recovery: number): EnemyAttackDefinition {
@@ -35,24 +36,51 @@ function line(length: number, halfWidth: number, windup: number, recovery: numbe
     windup, recovery, damageScale: .85 };
 }
 
+const dockMissiles: EnemyAttackDefinition = {
+  ...circle(54, .85, .85), triggerRange: 185, damageScale: 30 / 36, aerialImpact: true,
+  followUp: {
+    attack: {
+      ...circle(54, .67, .85), triggerRange: 185, damageScale: 24 / 36, aerialImpact: true,
+      followUp: {
+        attack: { ...circle(54, .60, .85), triggerRange: 185, damageScale: 24 / 36, aerialImpact: true },
+        belowHalfHealth: true
+      }
+    }
+  }
+};
+
 export const ENEMY_DUELS: Record<Exclude<EnemyKind, 'crow'>, EnemyDuel> = {
-  gremlin: { speed: 150, attacks: [arc(48, 120, .48, .48), line(96, 15, .52, .58, true)] },
-  golem: { speed: 115, attacks: [circle(71, .72, .83), line(130, 22, .66, .78, true)] },
-  moth: { speed: 185, attacks: [arc(57, 105, .45, .46), line(116, 14, .50, .54, true)] },
+  gremlin: { speed: 178, attacks: [arc(57, 146, .45, .43), line(116, 20, .47, .47, true)] },
+  golem: { speed: 155, attacks: [circle(86, .63, .68), line(150, 27, .59, .67, true)] },
+  miniGolem: { speed: 128, attacks: [arc(38, 115, .50, .72)] },
+  moth: {
+    speed: 210,
+    attacks: [
+      arc(70, 146, .43, .43),
+      { ...line(132, 19, .47, .49, true), followUp: { attack: { ...arc(68, 142, .45, .56), damageScale: .70 } } }
+    ]
+  },
   owl: { speed: 205, attacks: [arc(75, 178, .54, .56), line(139, 18, .53, .60, true)] },
   dockGuardian: {
-    speed: 140,
-    attacks: [circle(94, .78, .90), line(172, 25, .74, .83, true)],
-    followUp: { ...circle(92, .65, .92), damageScale: .75 }
+    speed: 170,
+    attacks: [
+      circle(108, .69, .74),
+      {
+        ...line(185, 31, .67, .72, true),
+        followUp: { attack: { ...circle(110, .58, .83), damageScale: .75 }, belowHalfHealth: true }
+      },
+      dockMissiles
+    ]
   },
   crystalMatriarch: {
-    speed: 165,
-    attacks: [arc(97, 132, .60, .60), line(168, 22, .67, .78, true)],
+    speed: 190,
+    attacks: [arc(110, 150, .54, .54), line(180, 28, .60, .66, true)],
     secondPhaseAttack: {
-      shape: { kind: 'ring', innerRadius: 52, radius: 133 },
-      triggerRange: 120, windup: .83, recovery: .91, damageScale: 1
+      shape: { kind: 'ring', innerRadius: 48, radius: 152 },
+      triggerRange: 138, windup: .73, recovery: .76, damageScale: 1,
+      followUp: { attack: { ...arc(83, 104, .56, .72), damageScale: .75 } }
     }
   },
-  stormSpark: { speed: 105, attacks: [circle(49, .52, .59), line(90, 13, .54, .59)] },
-  raider: { speed: 135, attacks: [arc(51, 120, .47, .49), line(101, 16, .52, .59, true)] }
+  stormSpark: { speed: 135, attacks: [circle(61, .49, .49), line(108, 17, .49, .49)] },
+  raider: { speed: 165, attacks: [arc(60, 141, .44, .39), line(118, 22, .48, .49, true)] }
 };

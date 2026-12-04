@@ -70,6 +70,7 @@ export class HUDView {
   private objectiveState?: GameState;
   private objectiveTutorial = false;
   private objectiveTimer?: number;
+
   private stormNotice?: {
     panel: HTMLElement;
     title: HTMLElement;
@@ -90,6 +91,21 @@ export class HUDView {
   update(state: GameState, player: PlayerState, stats: DerivedStats): void {
     this.updateResourceBar(state, player);
     this.updateBackpackAndDash(player, stats);
+    this.updateHealth(state);
+    this.updateAirshipFlightBanner(state);
+    this.updateObjectiveCard(state);
+
+    const droneSwitch = document.getElementById('btnDroneFarms');
+    if (!droneSwitch) return;
+    const enabled = !state.droneFarmsPaused;
+    droneSwitch.hidden = !DRONE_KINDS.some(kind => state.upgrades[DRONE_MODELS[kind].upgrade] > 0);
+    if (droneSwitch.getAttribute('aria-checked') === String(enabled)) return;
+    droneSwitch.setAttribute('aria-checked', String(enabled));
+    const status = document.getElementById('droneFarmsStatus');
+    if (status) status.textContent = enabled ? 'Ativas' : 'Pausadas';
+  }
+
+  updateHealth(state: GameState): void {
     const health = document.getElementById('hudHealth');
     const maximum = maxHealth(state);
     const life = `${state.combat.health}/${maximum}`;
@@ -105,17 +121,18 @@ export class HUDView {
         fill?.animate([{ filter: 'brightness(1.55)' }, { filter: 'brightness(1)' }], { duration: 360, id: 'health-hit' });
       }
     }
-    this.updateAirshipFlightBanner(state);
-    this.updateObjectiveCard(state);
+  }
 
-    const droneSwitch = document.getElementById('btnDroneFarms');
-    if (!droneSwitch) return;
-    const enabled = !state.droneFarmsPaused;
-    droneSwitch.hidden = !DRONE_KINDS.some(kind => state.upgrades[DRONE_MODELS[kind].upgrade] > 0);
-    if (droneSwitch.getAttribute('aria-checked') === String(enabled)) return;
-    droneSwitch.setAttribute('aria-checked', String(enabled));
-    const status = document.getElementById('droneFarmsStatus');
-    if (status) status.textContent = enabled ? 'Ativas' : 'Pausadas';
+  animateHealthRecovery(): void {
+    const fill = document.getElementById('hudHealthFill');
+    if (!fill) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    fill.getAnimations().filter(animation => animation.id === 'health-hit' || animation.id === 'health-heal')
+      .forEach(animation => animation.cancel());
+    fill.animate([
+      { backgroundColor: '#ffc6d4', boxShadow: reducedMotion ? 'none' : 'inset 0 0 5px #fff3e8' },
+      { backgroundColor: '#dea288', boxShadow: 'none' }
+    ], { duration: 650, id: 'health-heal', easing: reducedMotion ? 'steps(1, end)' : 'ease-out' });
   }
 
   updateStorm(state: GameState, event: StormDefenseSystem['event']): void {

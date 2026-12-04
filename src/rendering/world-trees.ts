@@ -5,8 +5,8 @@
  * - Visão 3/4 oblíqua, luz vinda do canto superior esquerdo.
  * - Cada volume de folhagem tem 3 tons (escuro / médio / claro) + contorno
  *   num tom mais escuro do próprio verde (nunca preto).
- * - Sem alocações por frame: todas as listas de cores e posições são
- *   constantes do módulo; o único buffer mutável (DESLOC) é criado uma vez.
+ * - Tronco, balanço, folhas e realces são animados. O preenchimento imóvel
+ *   da copa é reutilizado na resolução do canvas.
  * - Nenhum estado do contexto vaza: tudo fica entre save() e restore().
  *
  * (x, y) = ponto central da base do tronco, no contato com o chão.
@@ -16,7 +16,7 @@
  */
 
 export interface PropState { time: number; near?: number; active?: number; fruitSeed?: number }
-export interface DrawOptions { scale?: number; shadow?: boolean }
+export interface DrawOptions { scale?: number; shadow?: boolean; rasterScale?: number }
 
 // ============================================================================
 // Constantes gerais
@@ -380,8 +380,8 @@ function desenharTroncoPequeno(ctx: CanvasRenderingContext2D, tx: number): void 
   ctx.restore();
 }
 
-function caminhoCopa(ctx: CanvasRenderingContext2D): void {
-  ctx.beginPath();
+function buildCrownPath(): Path2D {
+  const ctx = new Path2D();
   ctx.moveTo(-30, -47);
   ctx.bezierCurveTo(-33, -56, -27, -65, -20, -68);
   ctx.bezierCurveTo(-15, -80, -1, -83, 9, -78);
@@ -391,6 +391,7 @@ function caminhoCopa(ctx: CanvasRenderingContext2D): void {
   ctx.bezierCurveTo(7, -26, -4, -26, -10, -32);
   ctx.bezierCurveTo(-21, -29, -32, -37, -30, -47);
   ctx.closePath();
+  return ctx;
 }
 
 function desenharRamo(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, color: string): void {
@@ -425,27 +426,62 @@ function desenharFrutinhas(ctx: CanvasRenderingContext2D, seed: number): void {
   }
 }
 
-function desenharCopa(ctx: CanvasRenderingContext2D, cfg: ConfigArvore, near: number, fruitSeed?: number): void {
+let crownPath: Path2D | undefined;
+const crownLayers = new WeakMap<ConfigArvore, { canvas: HTMLCanvasElement; scale: number }>();
+const CROWN_LEFT = -37;
+const CROWN_TOP = -87;
+const CROWN_WIDTH = 76;
+const CROWN_HEIGHT = 64;
+
+function desenharCopa(
+  ctx: CanvasRenderingContext2D, cfg: ConfigArvore, near: number, fruitSeed?: number, rasterScale?: number
+): void {
   const scale = cfg.altRef / CFG_GRANDE.altRef;
   ctx.save();
   ctx.translate(DESLOC[0], DESLOC[1]);
   ctx.scale(scale, scale);
-  caminhoCopa(ctx);
+  const shape = crownPath ??= buildCrownPath();
 
   if (near > 0.01) {
     ctx.strokeStyle = BRILHO_COR;
     for (let i = 0; i < BRILHO_EXP.length; i++) {
       ctx.globalAlpha = near * BRILHO_ALFA[i] * 0.6;
       ctx.lineWidth = BRILHO_EXP[i] * 2;
-      ctx.stroke();
+      ctx.stroke(shape);
     }
     ctx.globalAlpha = 1;
   }
 
+  const pixelsPerUnit = rasterScale ? rasterScale * scale : 0;
+  if (pixelsPerUnit > 0) {
+    let layer = crownLayers.get(cfg);
+    if (layer?.scale !== pixelsPerUnit) {
+      const canvas = layer?.canvas ?? document.createElement('canvas');
+      canvas.width = Math.ceil(CROWN_WIDTH * pixelsPerUnit);
+      canvas.height = Math.ceil(CROWN_HEIGHT * pixelsPerUnit);
+      const raster = canvas.getContext('2d')!;
+      raster.setTransform(pixelsPerUnit, 0, 0, pixelsPerUnit, -CROWN_LEFT * pixelsPerUnit, -CROWN_TOP * pixelsPerUnit);
+      raster.lineJoin = 'round';
+      drawCrownBase(raster, cfg, shape, scale);
+      layer = { canvas, scale: pixelsPerUnit };
+      crownLayers.set(cfg, layer);
+    }
+    const { canvas } = layer;
+    ctx.drawImage(canvas, CROWN_LEFT, CROWN_TOP, canvas.width / pixelsPerUnit, canvas.height / pixelsPerUnit);
+    if (fruitSeed !== undefined) desenharFrutinhas(ctx, fruitSeed);
+  } else {
+    drawCrownBase(ctx, cfg, shape, scale, fruitSeed);
+  }
+  ctx.restore();
+}
+
+function drawCrownBase(
+  ctx: CanvasRenderingContext2D, cfg: ConfigArvore, shape: Path2D, scale: number, fruitSeed?: number
+): void {
   ctx.fillStyle = cfg.pal.escuro;
-  ctx.fill();
+  ctx.fill(shape);
   ctx.save();
-  ctx.clip();
+  ctx.clip(shape);
   ctx.fillStyle = cfg.pal.medio;
   ctx.beginPath();
   ctx.moveTo(-34, -86);
@@ -483,11 +519,9 @@ function desenharCopa(ctx: CanvasRenderingContext2D, cfg: ConfigArvore, near: nu
   if (fruitSeed !== undefined) desenharFrutinhas(ctx, fruitSeed);
   ctx.restore();
 
-  caminhoCopa(ctx);
   ctx.strokeStyle = cfg.pal.contorno;
   ctx.lineWidth = cfg.contornoLw;
-  ctx.stroke();
-  ctx.restore();
+  ctx.stroke(shape);
 }
 
 /** Uma folha caindo em zigue-zague; p = progresso da queda (0..1). */
@@ -572,7 +606,7 @@ function desenharArvore(
   const tx = 0.45 * balancoX(t, active, 0.6, 0.2) + active * Math.sin(t * W_TREMOR) * 1.2;
   cfg.tronco(ctx, tx);
 
-  desenharCopa(ctx, cfg, near, state.fruitSeed);
+  desenharCopa(ctx, cfg, near, state.fruitSeed, opts?.rasterScale && opts.rasterScale * escala);
   desenharFolhas(ctx, cfg, t, active);
 
   ctx.restore();

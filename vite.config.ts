@@ -1,8 +1,14 @@
 import { defineConfig } from 'vite';
+import tailwindcss from 'tailwindcss';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   base: './',
+  css: {
+    postcss: {
+      plugins: [tailwindcss({ content: ['./index.html', './src/**/*.{ts,html}'] })]
+    }
+  },
   build: {
     target: 'es2022',
     sourcemap: true,

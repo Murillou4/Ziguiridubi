@@ -23,7 +23,8 @@ import { renderEndgameSites } from './endgame-sites.ts';
 import { renderDroneSurveys } from './drone-surveys.ts';
 import { getNearbyDroneCache } from '../domain/DroneFleet.ts';
 
-import { renderEnemies, renderEnemyTelegraphs } from './enemies.ts';
+import { renderEnemies } from './enemies.ts';
+import { renderEnemyProjectiles, renderEnemyTelegraphs } from './enemy-telegraphs.ts';
 import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
 
 import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
@@ -57,7 +58,7 @@ export class CanvasRenderer {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d')!;
+    this.ctx = canvas.getContext('2d', { alpha: false })!;
 
     this.camera = new Camera();
     this.worldRenderer = new WorldRenderer();
@@ -137,14 +138,17 @@ export class CanvasRenderer {
       }
       this.lastFaunaTime = worldTime;
     }
+    const renderScale = this.dpr * this.camera.zoom;
     this.worldRenderer.renderIslands(
-      ctx, worldSystem.islands, state, worldTime, view, player, realTime?.lighting, worldSystem.nodes
+      ctx, worldSystem.islands, state, worldTime, view, player, realTime?.lighting, worldSystem.nodes, renderScale
     );
     if (weather && !reducedMotion) this.worldRenderer.renderRainSplashes(ctx, worldSystem.islands, view, worldTime, weather.intensity);
 
     renderDefenseAreas(ctx, state);
 
     // 4. Obras e construções no mapa
+    this.buildingRenderer.beginFrame(renderScale);
+    this.resourceRenderer.beginFrame(renderScale);
     const nearbyBlueprint = showGuides ? buildingSystem.getNearbyBlueprint(player.x, player.y, state) : null;
     const guideOptions = {
       worldTime,
@@ -193,11 +197,11 @@ export class CanvasRenderer {
     // 8b. Marcação no chão do recurso selecionado
     this.effectsRenderer.renderAttackTarget(ctx, player, stats);
 
-    renderEnemyTelegraphs(ctx, enemies, view);
-    renderEnemies(ctx, enemies, player, view, worldTime);
+    renderEnemyTelegraphs(ctx, enemies, view, reducedMotion);
+    renderEnemies(ctx, enemies, player, view, worldTime, reducedMotion);
     ctx.save();
     if (player.invulnTimer > 0) ctx.globalAlpha = .76;
-    const lanternLight = this.playerRenderer.renderPlayer(ctx, player, state, stats, worldTime, realTime?.period === 'night');
+    const lanternLight = this.playerRenderer.renderPlayer(ctx, player, state, stats, worldTime, realTime?.period === 'night', reducedMotion);
     ctx.restore();
     drawScenery(true);
 
@@ -205,7 +209,7 @@ export class CanvasRenderer {
     if (showGuides && !tutorial) this.effectsRenderer.renderProjectTrackerArrow(ctx, player, state);
 
     // 11. Drones Autônomos
-    this.droneRenderer.renderDrones(ctx, drones, worldTime, view);
+    this.droneRenderer.renderDrones(ctx, drones, worldTime, view, renderScale);
     renderDroneSurveys(ctx, state, view, worldTime);
     this.buildingRenderer.renderAirshipFlight(ctx, state, worldTime, view);
 
@@ -218,7 +222,10 @@ export class CanvasRenderer {
     // 12. Partículas & Textos Flutuantes
     this.effectsRenderer.renderWarehouseTransfers(ctx, view);
     if (!reducedMotion) this.effectsRenderer.renderParticles(ctx, view);
-    this.effectsRenderer.renderFloatingTexts(ctx, view);
+    renderEnemyProjectiles(ctx, enemies, view, reducedMotion);
+    this.effectsRenderer.renderCombatFeedback(ctx, player, reducedMotion);
+    this.effectsRenderer.renderFloatingTexts(ctx, view, reducedMotion);
+    this.effectsRenderer.renderCombatLoot(ctx, view, this.camera.zoom);
 
     if (storm) this.worldRenderer.renderStormDischarge(ctx, storm.strike, storm.discharge);
     ctx.restore();

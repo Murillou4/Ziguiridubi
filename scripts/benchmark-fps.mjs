@@ -76,10 +76,19 @@ async function openFixture(page, url, fixture, screenshots = false) {
     const captureTime = new Date(fixedDate);
     await page.clock.install({ time: new Date(captureTime.getTime() - 60_000) });
     await page.clock.pauseAt(captureTime);
-  } else {
-    await page.clock.setFixedTime(new Date(fixedDate));
   }
-  await page.addInitScript(seed => {
+  await page.addInitScript(({ seed, fixedTimestamp }) => {
+    if (fixedTimestamp !== null) {
+      // Fixe apenas a hora civil. O relógio do Playwright também substitui rAF e performance.now().
+      const NativeDate = Date;
+      const fixedNow = () => fixedTimestamp;
+      globalThis.Date = new Proxy(NativeDate, {
+        apply: () => new NativeDate(fixedTimestamp).toString(),
+        construct: (target, args, newTarget) =>
+          Reflect.construct(target, args.length ? args : [fixedTimestamp], newTarget),
+        get: (target, key, receiver) => key === 'now' ? fixedNow : Reflect.get(target, key, receiver)
+      });
+    }
     // Efetivamente um visitante offline. Os recursos do jogo continuam vindo da URL testada.
     Object.defineProperty(navigator, 'onLine', { get: () => false });
     // Capture a primeira atribuição para preparar a cena antes do primeiro quadro.
@@ -106,7 +115,7 @@ async function openFixture(page, url, fixture, screenshots = false) {
       const direction = motion === 'move' ? directions[Math.floor(seconds / .5) % directions.length] : null;
       for (const key of directions) keys[key] = key === direction;
     };
-  }, fixture.seed);
+  }, { seed: fixture.seed, fixedTimestamp: screenshots ? null : Date.parse(fixedDate) });
   await page.route(request => request.pathname.startsWith('/__/auth/') ||
     ['identitytoolkit.googleapis.com', 'securetoken.googleapis.com', 'firestore.googleapis.com'].includes(request.hostname),
   route => route.abort());
@@ -393,8 +402,9 @@ try {
                 }
                 const { intervals, timings, ...scene } = result;
                 const elapsedMs = intervals.reduce((sum, interval) => sum + interval, 0);
-                const estimatedMissed = intervals.reduce((sum, interval) =>
-                  sum + Math.max(0, Math.round(interval / budgetMs) - 1), 0);
+                // Count against the whole sample so a steady slower cadence cannot disappear in per-frame rounding.
+                const expectedFrames = Math.round(elapsedMs / budgetMs);
+                const estimatedMissed = Math.max(0, expectedFrames - intervals.length);
                 cases.push({
                   profile, dpr, scenario, zoom, motion, run, ...scene, errors,
                   sample: {
@@ -428,7 +438,7 @@ try {
     }
   }
   console.log(JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
     capturedAt: new Date().toISOString(),
     url: url.href,
     settings,

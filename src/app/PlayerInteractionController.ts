@@ -1,5 +1,5 @@
-import { ENEMIES } from '../config/combat.ts';
-import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
+import { ENEMIES, GOLEM_FRAGMENT_RADIUS } from '../config/combat.ts';
+import type { CombatTarget } from '../gameplay/CombatSystem.ts';
 import { ResourceNode } from '../domain/types.ts';
 import type { TutorialCue } from '../domain/Tutorial.ts';
 import { getNearbyStation } from '../config/buildings.ts';
@@ -60,7 +60,7 @@ export class PlayerInteractionController {
     }
   }
 
-  triggerSwing(target?: ResourceNode, enemy?: EnemyEntity): void {
+  triggerSwing(target?: ResourceNode, enemy?: CombatTarget): void {
     const c = this.context;
     if (!c.getIsPlaying() || c.isModalOpen()) return;
 
@@ -204,7 +204,7 @@ export class PlayerInteractionController {
     const enemy = c.combatSystem.pickAt(x, y);
     if (enemy) {
       player.facing = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-      if (Math.hypot(enemy.x - player.x, enemy.y - player.y) <= stats.reachRadius + ENEMIES[enemy.kind].radius) {
+      if (Math.hypot(enemy.x - player.x, enemy.y - player.y) <= stats.reachRadius + ('kind' in enemy ? ENEMIES[enemy.kind].radius : GOLEM_FRAGMENT_RADIUS)) {
         player.moveTarget = null;
         this.triggerSwing(undefined, enemy);
       } else {

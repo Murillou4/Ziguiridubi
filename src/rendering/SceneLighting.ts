@@ -9,6 +9,7 @@ const TAU = Math.PI * 2;
 const RAY_COUNT = 96;
 const EDGE_OFFSET = .0003;
 const BASE_RAYS = Array.from({ length: RAY_COUNT }, (_, i) => i * TAU / RAY_COUNT - Math.PI);
+const LIGHT_BLUR_PADDING = 10;
 
 /** A primeira base atingida recebe luz. A sombra começa depois dela. */
 export function lanternRayDistance(
@@ -98,7 +99,11 @@ export class SceneLighting {
   ): void {
     if (lighting.tintAlpha <= .005) return;
 
-    if (!lantern) {
+    const world = ctx.getTransform();
+    const { width, height } = ctx.canvas;
+    const radius = (LANTERN_RANGE + LIGHT_BLUR_PADDING) * world.a;
+    if (!lantern || lantern.x + radius <= 0 || lantern.y + radius <= 0 ||
+      lantern.x - radius >= width || lantern.y - radius >= height) {
       ctx.save();
       ctx.globalAlpha = lighting.tintAlpha;
       ctx.fillStyle = lighting.tintColor;
@@ -107,30 +112,36 @@ export class SceneLighting {
       return;
     }
 
-    const world = ctx.getTransform();
     const x = (lantern.x - world.e) / world.a;
     const y = (lantern.y - world.f) / world.d;
     const blockers = getLightOccluders(state, nodes, x, y, LANTERN_RANGE);
     const visibility = lanternVisibility(x, y, blockers);
-    const { width, height } = ctx.canvas;
+    const left = Math.max(0, Math.floor(lantern.x - radius));
+    const top = Math.max(0, Math.floor(lantern.y - radius));
+    const spanX = Math.min(width, Math.ceil(lantern.x + radius)) - left;
+    const spanY = Math.min(height, Math.ceil(lantern.y + radius)) - top;
     const resolution = Math.min(.5, 800 / width, 600 / height);
-    const maskWidth = Math.ceil(width * resolution);
-    const maskHeight = Math.ceil(height * resolution);
-    if (this.mask.width !== maskWidth) this.mask.width = maskWidth;
-    if (this.mask.height !== maskHeight) this.mask.height = maskHeight;
+    const maskWidth = Math.ceil(spanX * resolution);
+    const maskHeight = Math.ceil(spanY * resolution);
+    // The sampler needs a one-pixel tint gutter on each edge of the cropped mask.
+    const bufferedWidth = maskWidth + 2;
+    const bufferedHeight = maskHeight + 2;
+    if (this.mask.width < bufferedWidth) this.mask.width = Math.ceil(bufferedWidth / 64) * 64;
+    if (this.mask.height < bufferedHeight) this.mask.height = Math.ceil(bufferedHeight / 64) * 64;
 
     const mask = this.maskContext;
     mask.setTransform(1, 0, 0, 1, 0, 0);
-    mask.clearRect(0, 0, maskWidth, maskHeight);
+    mask.clearRect(0, 0, bufferedWidth, bufferedHeight);
     mask.save();
     mask.globalAlpha = lighting.tintAlpha;
     mask.fillStyle = lighting.tintColor;
-    mask.fillRect(0, 0, maskWidth, maskHeight);
+    mask.fillRect(0, 0, bufferedWidth, bufferedHeight);
     mask.globalAlpha = lantern.intensity;
     mask.globalCompositeOperation = 'destination-out';
-    const ratioX = maskWidth / width;
-    const ratioY = maskHeight / height;
-    mask.setTransform(world.a * ratioX, 0, 0, world.d * ratioY, world.e * ratioX, world.f * ratioY);
+    const ratioX = maskWidth / spanX;
+    const ratioY = maskHeight / spanY;
+    mask.setTransform(world.a * ratioX, 0, 0, world.d * ratioY,
+      (world.e - left) * ratioX + 1, (world.f - top) * ratioY + 1);
     const exposure = mask.createRadialGradient(x, y, 0, x, y, LANTERN_RANGE);
     exposure.addColorStop(0, 'rgba(0,0,0,1)');
     exposure.addColorStop(.18, 'rgba(0,0,0,.92)');
@@ -144,7 +155,16 @@ export class SceneLighting {
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.mask, 0, 0, width, height);
+    ctx.fillStyle = lighting.tintColor;
+    ctx.globalAlpha = lighting.tintAlpha;
+    const right = left + spanX;
+    const bottom = top + spanY;
+    ctx.fillRect(0, 0, width, top);
+    ctx.fillRect(0, bottom, width, height - bottom);
+    ctx.fillRect(0, top, left, spanY);
+    ctx.fillRect(right, top, width - right, spanY);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(this.mask, 1, 1, maskWidth, maskHeight, left, top, spanX, spanY);
     ctx.restore();
 
     ctx.save();

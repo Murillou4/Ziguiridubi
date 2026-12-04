@@ -16,6 +16,8 @@ export interface GameLoopOptions {
 export class GameLoop {
   private isRunning: boolean = false;
   private lastTimestamp: number = 0;
+  private pendingElapsed = 0;
+  private catchingUp = false;
   private animFrameId: number | null = null;
   private worker: Worker | null = null;
   private workerBlobUrl: string | null = null;
@@ -62,6 +64,8 @@ export class GameLoop {
 
   stop(): void {
     this.isRunning = false;
+    this.pendingElapsed = 0;
+    this.catchingUp = false;
     this.resetFrameRate();
     this.cancelFrame();
     this.stopBackgroundTicker();
@@ -97,17 +101,33 @@ export class GameLoop {
     this.animFrameId = null;
     if (!this.isRunning || (typeof document !== 'undefined' && document.hidden)) return;
 
-    this.advanceSimulation();
+    this.advanceRuntime();
+    if (!this.isRunning) return;
+    this.scheduleFrame();
     this.onRender();
     this.sampleFrameRate(timestamp);
-    if (this.isRunning) this.scheduleFrame();
   };
 
-  private advanceSimulation(): void {
+  private advanceRuntime(): void {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const elapsedSec = (now - this.lastTimestamp) / 1000;
+    const elapsed = Math.max(0, (now - this.lastTimestamp) / 1000);
     this.lastTimestamp = now;
-    this.stepSimulation(elapsedSec);
+    this.pendingElapsed = Math.min(this.maxCatchupSec, this.pendingElapsed + elapsed);
+    this.catchingUp ||= this.pendingElapsed > this.maxSubStepSec * 4;
+    const deadline = now + 4;
+
+    // Leave room for rendering and input after a stall or a suspended tab.
+    for (let steps = 0; this.isRunning && this.pendingElapsed > .0001 && steps < 64; steps++) {
+      const dt = Math.min(this.maxSubStepSec, this.pendingElapsed);
+      this.pendingElapsed -= dt;
+      const finalStep = this.pendingElapsed <= .0001;
+      this.onUpdate(dt, this.catchingUp && !finalStep);
+      if (finalStep) {
+        this.pendingElapsed = 0;
+        this.catchingUp = false;
+      }
+      if ((typeof performance !== 'undefined' ? performance.now() : Date.now()) >= deadline) break;
+    }
   }
 
   private sampleFrameRate(timestamp: number): void {
@@ -140,8 +160,8 @@ export class GameLoop {
     const isHidden = typeof document !== 'undefined' && document.hidden;
     if (!isHidden && typeof requestAnimationFrame !== 'undefined') return;
 
-    this.advanceSimulation();
-    if (!isHidden) this.onRender();
+    this.advanceRuntime();
+    if (this.isRunning && !isHidden) this.onRender();
   };
 
   private handleVisibilityChange = (): void => {

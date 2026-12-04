@@ -9,6 +9,21 @@ export interface RecoveryItem {
   y: number;
 }
 
+export interface PlayerDamageFeedback {
+  x: number;
+  y: number;
+  lost: number;
+  angle: number;
+  fainted: boolean;
+}
+
+export interface CombatLoot {
+  x: number;
+  y: number;
+  name: string;
+  items: { resource: ResourceId; count: number }[];
+}
+
 export interface CombatProgress {
   health: number;
   defeats: Partial<Record<EnemyKind, number>>;

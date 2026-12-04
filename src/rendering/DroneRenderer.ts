@@ -156,7 +156,7 @@ function drawCargo(ctx: Ctx, drone: DroneEntity): void {
   ctx.fillRect(6.1, 19.9, 1.5, 3.2);
 }
 
-function drawBody(ctx: Ctx, kind: DroneKind, time: number): void {
+function drawBody(ctx: Ctx, kind: DroneKind): void {
   const enamel = ENAMEL[kind];
 
   // Chaminé, eixo e esquis fazem parte da silhueta mesmo de longe.
@@ -220,6 +220,9 @@ function drawBody(ctx: Ctx, kind: DroneKind, time: number): void {
   ctx.fillStyle = '#63432d';
   for (let i = 0; i < 3; i++) ctx.fillRect(-9.2 + i * 1.75, -6, .75, 3.45);
   disk(ctx, 15.4, -.1, 2.8, BRASS);
+}
+
+function drawBodyLight(ctx: Ctx, time: number): void {
   ctx.save();
   ctx.fillStyle = '#ffe2a3';
   ctx.globalAlpha *= .75 + .18 * Math.sin(time * 3);
@@ -230,21 +233,26 @@ function drawBody(ctx: Ctx, kind: DroneKind, time: number): void {
 }
 
 export function paintDronePortrait(ctx: Ctx): void {
-  drawBody(ctx, 'lumber', 0);
+  drawBody(ctx, 'lumber');
+  drawBodyLight(ctx, 0);
   drawRotor(ctx, 0);
 }
 
 export class DroneRenderer {
   private readonly heading = new WeakMap<DroneEntity, number>();
+  private readonly bodies = new Map<DroneKind, { canvas: HTMLCanvasElement; scale: number }>();
+  private lastScale = 0;
 
-  renderDrones(ctx: Ctx, drones: readonly DroneEntity[], worldTime: number, view: ViewRect): void {
+  renderDrones(ctx: Ctx, drones: readonly DroneEntity[], worldTime: number, view?: ViewRect, scale = 0): void {
+    const rasterScale = this.lastScale === scale ? scale : 0;
+    this.lastScale = scale;
     for (const drone of drones) {
       const working = drone.state === 'harvest';
       const destination = drone.state === 'return' ? WAREHOUSE_POSITION : drone.targetNode;
       const dx = destination ? destination.x - drone.x : 0;
       const facing = Math.abs(dx) > 3 ? Math.sign(dx) : this.heading.get(drone) ?? 1;
       this.heading.set(drone, facing);
-      if (!intersectsView(view, drone.x - 40, drone.y - 40, drone.x + 40, drone.y + 36)) continue;
+      if (view && !intersectsView(view, drone.x - 60, drone.y - 60, drone.x + 60, drone.y + 60)) continue;
       const bob = Math.sin(drone.bobPhase) * (working ? 1.4 : 2.8);
 
       ctx.save();
@@ -261,9 +269,29 @@ export class DroneRenderer {
       drawSteam(ctx, time);
       drawCargo(ctx, drone);
       drawToolArm(ctx, drone.kind, working, drone.workTimer);
-      drawBody(ctx, drone.kind, time);
+      if (rasterScale > 0) this.renderBody(ctx, drone.kind, rasterScale);
+      else drawBody(ctx, drone.kind);
+      drawBodyLight(ctx, time);
       drawRotor(ctx, time * 29);
       ctx.restore();
     }
+  }
+
+  private renderBody(ctx: Ctx, kind: DroneKind, scale: number): void {
+    const left = -19;
+    const top = -23;
+    let layer = this.bodies.get(kind);
+    if (layer?.scale !== scale) {
+      const canvas = layer?.canvas ?? document.createElement('canvas');
+      canvas.width = Math.ceil(40 * scale);
+      canvas.height = Math.ceil(40 * scale);
+      const raster = canvas.getContext('2d')!;
+      raster.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+      drawBody(raster, kind);
+      layer = { canvas, scale };
+      this.bodies.set(kind, layer);
+    }
+    const { canvas } = layer;
+    ctx.drawImage(canvas, left, top, canvas.width / scale, canvas.height / scale);
   }
 }

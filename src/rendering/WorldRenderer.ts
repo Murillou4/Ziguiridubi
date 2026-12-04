@@ -17,6 +17,7 @@ import {
 } from './world-terrain.ts';
 
 const TAU = Math.PI * 2;
+const EMPTY_RESOURCES: readonly ResourceNode[] = [];
 const PLAZA_EDGE = [[-184, 12], [-173, -51], [-126, -93], [-49, -110], [49, -102],
   [126, -83], [172, -43], [183, 9], [165, 54], [103, 90], [22, 109], [-64, 101], [-145, 67]];
 
@@ -141,6 +142,8 @@ export function roundRect(
 export class WorldRenderer {
   private readonly cloudPaths = new WeakMap<readonly CloudPuff[], readonly Path2D[]>();
   private plazaPaths?: readonly Path2D[];
+  private lastIslandScale = 0;
+  private stars?: { width: number; height: number; layers: Path2D[] };
 
   renderSky(ctx: CanvasRenderingContext2D, w: number, h: number, sky?: SkyPalette): void {
     const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
@@ -161,10 +164,18 @@ export class WorldRenderer {
       ctx.fillRect(0, h * 0.45, w, h * 0.55);
     }
     if (sky.starAlpha > 0) {
+      if (this.stars?.width !== w || this.stars.height !== h) {
+        const layers = Array.from({ length: 5 }, () => new Path2D());
+        for (let i = 0; i < 64; i++) {
+          layers[i % 5].rect(w * ((i * 613 + 53) % 997) / 997,
+            h * ((i * 197 + 97) % 991) / 991, i % 9 === 0 ? 2 : 1, 1);
+        }
+        this.stars = { width: w, height: h, layers };
+      }
       ctx.fillStyle = '#fff4de';
-      for (let i = 0; i < 64; i++) {
-        ctx.globalAlpha = sky.starAlpha * (0.35 + (i % 5) * 0.12);
-        ctx.fillRect(w * ((i * 613 + 53) % 997) / 997, h * ((i * 197 + 97) % 991) / 991, i % 9 === 0 ? 2 : 1, 1);
+      for (const [index, layer] of this.stars.layers.entries()) {
+        ctx.globalAlpha = sky.starAlpha * (0.35 + index * 0.12);
+        ctx.fill(layer);
       }
     }
     ctx.restore();
@@ -374,8 +385,11 @@ export class WorldRenderer {
     view?: ViewRect,
     focus?: FocusPoint,
     lighting?: IslandLighting,
-    nodes: readonly ResourceNode[] = []
+    nodes: readonly ResourceNode[] = EMPTY_RESOURCES,
+    scale = 0
   ): void {
+    const rasterScale = this.lastIslandScale === scale ? scale : 0;
+    this.lastIslandScale = scale;
     islands.forEach(isl => {
       const left = isl.x - isl.w / 2;
       const top = isl.y - isl.h / 2;
@@ -394,7 +408,7 @@ export class WorldRenderer {
       ctx.fillStyle = isl.topColor;
       ctx.fill(getIslandSurfacePath(isl));
 
-      drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes);
+      drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes, rasterScale);
 
       if (isl.id === 'hub') {
         // Praça de terra batida, com borda irregular e pedras discretas.

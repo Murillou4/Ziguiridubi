@@ -147,10 +147,22 @@ const TERRAIN_PROFILES: Record<string, TerrainProfile> = {
 // ============================================================================
 // Estruturas da decoração e da fauna dinâmica
 // ============================================================================
-interface Tuft { x: number; y: number; h: number; spread: number; ph: number; kind: GrassKind }
+interface GrassBlade {
+  startX: number; controlX: number; controlY: number;
+  endX: number; endY: number; controlSway: number;
+}
+
+interface Tuft {
+  x: number; y: number; h: number;
+  phaseSin: number; phaseCos: number; rippleSin: number; rippleCos: number;
+  blades: GrassBlade[];
+}
 interface Flower { x: number; y: number; h: number; ph: number; kind: number; col: number; size: number }
 interface Accent { x: number; y: number; size: number; kind: AccentKind; variant: number }
-interface Mushroom { x: number; y: number; r: number; ph: number; cap: number }
+interface Mushroom {
+  x: number; y: number; r: number; ph: number; cap: number;
+  paths?: { shadow: Path2D; stem: Path2D; cap: Path2D; dots: Path2D };
+}
 interface Pebble { x: number; y: number; rx: number; path?: Path2D; shadowPath?: Path2D }
 interface Glint { x: number; y: number; ph: number; r: number }
 interface Patch { x: number; y: number; rx: number; ry: number; path?: Path2D }
@@ -347,6 +359,23 @@ function decorFits(isl: IslandDef, x: number, y: number, pad: number): boolean {
     Math.abs(y - isl.y) <= isl.h / 2 - 26 - pad && !blocked(x, y, pad);
 }
 
+function grassBlades(x: number, y: number, h: number, spread: number, kind: GrassKind): GrassBlade[] {
+  const blade = (startX: number, controlX: number, controlY: number, endX: number, endY: number, controlSway: number) => ({
+    startX: x + startX, controlX: x + controlX, controlY: y - h * controlY,
+    endX: x + endX, endY: y - h * endY, controlSway
+  });
+  if (kind === 'fan') {
+    return [-2, -1, 0, 1, 2].map(i => blade(i * 1.2, i * 2, .64, i * spread * .47, 1.16 - Math.abs(i) * .24, .4));
+  }
+  if (kind === 'bent') {
+    return [0, 1, 2].map(i => blade(-i * 2, 0, 1.25 - i * .17, spread * (.9 - i * .17), .8 - i * .18, .5));
+  }
+  return [
+    blade(-1.5, -3, .55, -spread * .4, 1, .3),
+    blade(1.5, 1, .45, spread * .3, .74, .4)
+  ];
+}
+
 function randomTimer(rng: () => number, range: [number, number]): number {
   return range[0] + rng() * (range[1] - range[0]);
 }
@@ -399,7 +428,15 @@ function buildDecor(isl: IslandDef): Decor {
       const y = c[1] + Math.sin(a) * r * 0.62;
       const h = 4 + rng() * profile.grassHeight * (1 - r / span * 0.4);
       if (!decorFits(isl, x, y, h + 3)) continue;
-      decor.tufts[Math.floor(rng() * 3)].push({ x, y, h, spread: 0.4 + rng() * 0.65, ph: rng() * TAU, kind });
+      const color = Math.floor(rng() * 3);
+      const spread = h * (.4 + rng() * .65);
+      const ripple = rng() * TAU;
+      const phase = x * .012 + y * .006;
+      decor.tufts[color].push({
+        x, y, h, blades: grassBlades(x, y, h, spread, kind),
+        phaseSin: Math.sin(phase), phaseCos: Math.cos(phase),
+        rippleSin: Math.sin(ripple), rippleCos: Math.cos(ripple)
+      });
     }
   }
 
@@ -1074,40 +1111,37 @@ function drawAccent(ctx: CanvasRenderingContext2D, a: Accent, t: number): void {
   ctx.restore();
 }
 
-function drawMushroom(ctx: CanvasRenderingContext2D, m: Mushroom, t: number): void {
-  const r = m.r;
-  const sq = Math.sin(t * 1.9 + m.ph) * 0.035;
+function mushroomPaths(r: number): NonNullable<Mushroom['paths']> {
+  const shadow = ellipsePath(.8, 1, r * 1.3, r * .45);
+  const stem = new Path2D();
+  stem.moveTo(-r * .42, 0);
+  stem.lineTo(-r * .3, -r * 1.2);
+  stem.lineTo(r * .3, -r * 1.2);
+  stem.lineTo(r * .42, 0);
+  stem.quadraticCurveTo(0, r * .3, -r * .42, 0);
+  const cap = new Path2D();
+  cap.ellipse(0, -r * 1.15, r * 1.35, r, 0, Math.PI, TAU);
+  cap.closePath();
+  const dots = new Path2D();
+  dots.arc(-r * .55, -r * 1.55, r * .2, 0, TAU);
+  dots.arc(r * .35, -r * 1.8, r * .17, 0, TAU);
+  return { shadow, stem, cap, dots };
+}
 
+function drawMushroom(ctx: CanvasRenderingContext2D, m: Mushroom, t: number): void {
+  const paths = m.paths ??= mushroomPaths(m.r);
+  const sq = Math.sin(t * 1.9 + m.ph) * .035;
   ctx.save();
   ctx.translate(m.x, m.y);
   ctx.scale(1 - sq, 1 + sq);
-
   ctx.fillStyle = 'rgba(20,40,20,0.22)';
-  ctx.beginPath();
-  ctx.ellipse(0.8, 1, r * 1.3, r * 0.45, 0, 0, TAU);
-  ctx.fill();
-
+  ctx.fill(paths.shadow);
   ctx.fillStyle = '#f6e9cf';
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.42, 0);
-  ctx.lineTo(-r * 0.3, -r * 1.2);
-  ctx.lineTo(r * 0.3, -r * 1.2);
-  ctx.lineTo(r * 0.42, 0);
-  ctx.quadraticCurveTo(0, r * 0.3, -r * 0.42, 0);
-  ctx.fill();
-
+  ctx.fill(paths.stem);
   ctx.fillStyle = CAP_COLORS[m.cap];
-  ctx.beginPath();
-  ctx.ellipse(0, -r * 1.15, r * 1.35, r * 1.0, 0, Math.PI, TAU);
-  ctx.closePath();
-  ctx.fill();
-
+  ctx.fill(paths.cap);
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.beginPath();
-  ctx.arc(-r * 0.55, -r * 1.55, r * 0.2, 0, TAU);
-  ctx.arc(r * 0.35, -r * 1.8, r * 0.17, 0, TAU);
-  ctx.fill();
-
+  ctx.fill(paths.dots);
   ctx.restore();
 }
 
@@ -1231,24 +1265,18 @@ function ellipsePath(x: number, y: number, rx: number, ry: number): Path2D {
   return path;
 }
 
-export function drawIslandGround(
-  ctx: CanvasRenderingContext2D,
-  isl: IslandDef,
-  t: number,
-  view?: ViewRect,
-  focus?: FocusPoint,
-  lighting?: IslandLighting,
-  nodes: readonly ResourceNode[] = emptyResources
-): void {
-  if (!islandVisible(isl, view, 40)) return;
-  const d = getDecor(isl);
-  const pal = d.pal;
-  const baseAlpha = ctx.globalAlpha;
-  const daylight = lighting?.daylight ?? 1;
-  const clear = getClearGround(isl, d, nodes);
+interface TerrainLayer {
+  canvas: HTMLCanvasElement;
+  scale: number;
+  alpha: number;
+  ground: GroundDecor;
+}
 
-  ctx.save();
-  ctx.clip(getIslandSurfacePath(isl));
+const terrainLayers = new WeakMap<IslandDef, TerrainLayer>();
+
+function drawStaticGround(
+  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, pebbles: readonly Pebble[], view?: ViewRect
+): void {
   drawIslandRelief(ctx, isl);
 
   ctx.fillStyle = 'rgba(255,255,215,0.075)';
@@ -1264,45 +1292,82 @@ export function drawIslandGround(
     ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.ry));
   }
 
-  for (const p of clear.pebbles) {
+  for (const p of pebbles) {
     if (!inView(view, p.x, p.y, 10)) continue;
     ctx.fillStyle = 'rgba(20,40,20,0.18)';
     ctx.fill(p.shadowPath ??= ellipsePath(p.x + 0.8, p.y + 1.2, p.rx * 1.1, p.rx * 0.55));
     ctx.fillStyle = '#b3b9a8';
     ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.rx * 0.65));
   }
+}
+
+function drawGroundLayer(
+  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, ground: GroundDecor, view: ViewRect | undefined, scale: number
+): void {
+  if (!scale || scale * scale * isl.w * isl.h > 1_100_000) {
+    drawStaticGround(ctx, isl, d, ground.pebbles, view);
+    return;
+  }
+  const alpha = ctx.globalAlpha;
+  const left = isl.x - isl.w / 2;
+  const top = isl.y - isl.h / 2;
+  let layer = terrainLayers.get(isl);
+  if (layer?.scale !== scale || layer.alpha !== alpha || layer.ground !== ground) {
+    const canvas = layer?.canvas ?? document.createElement('canvas');
+    canvas.width = Math.ceil(isl.w * scale);
+    canvas.height = Math.ceil(isl.h * scale);
+    const raster = canvas.getContext('2d')!;
+    raster.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    raster.globalAlpha = alpha;
+    drawStaticGround(raster, isl, d, ground.pebbles);
+    layer = { canvas, scale, alpha, ground };
+    terrainLayers.set(isl, layer);
+  }
+  const { canvas } = layer;
+  ctx.globalAlpha = 1;
+  ctx.drawImage(canvas, left, top, canvas.width / scale, canvas.height / scale);
+  ctx.globalAlpha = alpha;
+}
+
+export function drawIslandGround(
+  ctx: CanvasRenderingContext2D,
+  isl: IslandDef,
+  t: number,
+  view?: ViewRect,
+  focus?: FocusPoint,
+  lighting?: IslandLighting,
+  nodes: readonly ResourceNode[] = emptyResources,
+  rasterScale = 0
+): void {
+  if (!islandVisible(isl, view, 40)) return;
+  const d = getDecor(isl);
+  const pal = d.pal;
+  const baseAlpha = ctx.globalAlpha;
+  const daylight = lighting?.daylight ?? 1;
+  const ground = getClearGround(isl, d, nodes);
+
+  ctx.save();
+  ctx.clip(getIslandSurfacePath(isl));
+  drawGroundLayer(ctx, isl, d, ground, view, rasterScale);
 
   ctx.lineCap = 'round';
-  const primaryWavePhase = t * 1.1;
-  const secondaryWavePhase = t * 2.3;
+  // The per-tuft phases never change; expand sin(time + phase) once for each wave.
+  const windSin = Math.sin(t * 1.1) * 1.8;
+  const windCos = Math.cos(t * 1.1) * 1.8;
+  const rippleSin = Math.sin(t * 2.3) * .6;
+  const rippleCos = Math.cos(t * 2.3) * .6;
   for (let k = 0; k < 3; k++) {
-    const arr = clear.tufts[k];
+    const arr = ground.tufts[k];
     ctx.beginPath();
     for (let i = 0; i < arr.length; i++) {
       const g = arr[i];
       if (!inView(view, g.x, g.y, 33)) continue;
-      const wave = Math.sin(primaryWavePhase + g.x * 0.012 + g.y * 0.006) * 1.8 + Math.sin(secondaryWavePhase + g.ph) * 0.6;
-      const off = wave + bendFrom(g.x, g.y, focus);
-      const h = g.h;
-      const o = off * (h / 10);
-      const spread = h * g.spread;
-      if (g.kind === 'fan') {
-        for (let blade = -2; blade <= 2; blade++) {
-          ctx.moveTo(g.x + blade * 1.2, g.y);
-          ctx.quadraticCurveTo(g.x + blade * 2 + o * 0.4, g.y - h * 0.64,
-            g.x + blade * spread * 0.47 + o, g.y - h * (1.16 - Math.abs(blade) * 0.24));
-        }
-      } else if (g.kind === 'bent') {
-        for (let blade = 0; blade < 3; blade++) {
-          ctx.moveTo(g.x - blade * 2, g.y);
-          ctx.quadraticCurveTo(g.x + o * 0.5, g.y - h * (1.25 - blade * 0.17),
-            g.x + spread * (0.9 - blade * 0.17) + o, g.y - h * (0.8 - blade * 0.18));
-        }
-      } else {
-        ctx.moveTo(g.x - 1.5, g.y);
-        ctx.quadraticCurveTo(g.x - 3 + o * 0.3, g.y - h * 0.55, g.x - spread * 0.4 + o, g.y - h);
-        ctx.moveTo(g.x + 1.5, g.y);
-        ctx.quadraticCurveTo(g.x + 1 + o * 0.4, g.y - h * 0.45, g.x + spread * 0.3 + o, g.y - h * 0.74);
+      const wave = windSin * g.phaseCos + windCos * g.phaseSin +
+        rippleSin * g.rippleCos + rippleCos * g.rippleSin;
+      const sway = (wave + bendFrom(g.x, g.y, focus)) * g.h / 10;
+      for (const blade of g.blades) {
+        ctx.moveTo(blade.startX, g.y);
+        ctx.quadraticCurveTo(blade.controlX + sway * blade.controlSway, blade.controlY, blade.endX + sway, blade.endY);
       }
     }
     ctx.strokeStyle = pal.blades[k];
@@ -1310,15 +1375,15 @@ export function drawIslandGround(
     ctx.stroke();
   }
 
-  for (const a of clear.accents) {
+  for (const a of ground.accents) {
     if (!inView(view, a.x, a.y, 46)) continue;
     drawAccent(ctx, a, t);
   }
-  for (const m of clear.mushrooms) {
+  for (const m of ground.mushrooms) {
     if (!inView(view, m.x, m.y, 20)) continue;
     drawMushroom(ctx, m, t);
   }
-  for (const f of clear.flowers) {
+  for (const f of ground.flowers) {
     if (!inView(view, f.x, f.y, 42)) continue;
     drawFlower(ctx, f, t, pal, bendFrom(f.x, f.y, focus) * 0.7);
   }
@@ -1327,7 +1392,7 @@ export function drawIslandGround(
   if (daylight > 0.2) {
     ctx.strokeStyle = '#fffbe0';
     ctx.lineWidth = 0.9;
-    for (const g of clear.glints) {
+    for (const g of ground.glints) {
       if (!inView(view, g.x, g.y, 6)) continue;
       const s = Math.sin(t * 1.7 + g.ph);
       if (s <= 0.1) continue;

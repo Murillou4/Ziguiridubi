@@ -160,8 +160,8 @@ export class AccountFlow {
   private closeSession(): void {
     this.stagedSession?.close();
     this.stagedSession = undefined;
-    this.session?.close();
     this.saves.useCloud(null);
+    this.session?.close();
     this.session = undefined;
   }
 

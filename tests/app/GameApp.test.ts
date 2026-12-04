@@ -19,7 +19,7 @@ function createTestApp() {
     settings: createDefaultAudioSettings(),
     applyVolumes: vi.fn()
   };
-  const saveService = { save: vi.fn() };
+  const saveService = { save: vi.fn(), cancelQueuedCheckpoint: vi.fn() };
   const ui = {
     activeModal: null,
     refreshAll: vi.fn()

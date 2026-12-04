@@ -1,4 +1,5 @@
 import { paintAirship } from './airship-art.ts';
+import { getWarehouseArt } from './warehouse-art.ts';
 import { getAirshipFlightPose } from './airship-flight.ts';
 import { GameState } from '../domain/types.ts';
 import { AIRSHIP_DOCK_POSITION, BlueprintConfig, BridgeLayout, isBlueprintUnlocked, resolveBridgeLayout } from '../config/buildings.ts';
@@ -53,7 +54,25 @@ interface BuildTransition {
   start: number;
 }
 
+const PROP_HALF_WIDTH = 68;
+const PROP_TOP = -98;
+const PROP_HEIGHT = 119;
+
+interface PropLayer {
+  canvas: HTMLCanvasElement;
+  scale: number;
+}
+
 export class BuildingRenderer {
+  // Four appearances at the last rasterized zoom. Do not allocate while zoom is moving.
+  private readonly propLayers = new Map<string, PropLayer>();
+  private propScale = 0;
+  private previousPropScale = 0;
+
+  beginFrame(scale: number): void {
+    this.previousPropScale = this.propScale;
+    this.propScale = scale;
+  }
   private buildState?: GameState;
   private readonly transitions = new Map<string, BuildTransition>();
 
@@ -115,11 +134,40 @@ export class BuildingRenderer {
   }
 
   renderMerchantStall(ctx: CanvasRenderingContext2D, x: number, y: number, state: PropState): void {
-    drawMerchantStall(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state);
+    this.drawProp(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state, 'merchant', drawMerchantStall);
   }
 
   renderWorkbenchAndWarehouse(ctx: CanvasRenderingContext2D, x: number, y: number, state: PropState): void {
-    drawWarehouse(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state);
+    this.drawProp(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state, 'warehouse', drawWarehouse);
+  }
+
+  private drawProp(
+    ctx: CanvasRenderingContext2D, x: number, y: number, state: PropState, name: string,
+    draw: (target: CanvasRenderingContext2D, x: number, y: number, state: PropState) => void
+  ): void {
+    const active = state.active ?? 0;
+    const scale = this.propScale;
+    // The illustrated warehouse already uses an atlas and its load state can change.
+    if (scale <= 0 || scale !== this.previousPropScale || (active !== 0 && active !== 1) ||
+      (name === 'warehouse' && getWarehouseArt() === 'illustrated')) {
+      draw(ctx, x, y, state);
+      return;
+    }
+
+    const key = `${name}:${active}`;
+    let layer = this.propLayers.get(key);
+    if (layer?.scale !== scale) {
+      const canvas = layer?.canvas ?? document.createElement('canvas');
+      canvas.width = Math.ceil(PROP_HALF_WIDTH * 2 * scale);
+      canvas.height = Math.ceil(PROP_HEIGHT * scale);
+      const raster = canvas.getContext('2d')!;
+      raster.setTransform(scale, 0, 0, scale, PROP_HALF_WIDTH * scale, -PROP_TOP * scale);
+      draw(raster, 0, 0, state);
+      layer = { canvas, scale };
+      this.propLayers.set(key, layer);
+    }
+    const { canvas } = layer;
+    ctx.drawImage(canvas, x - PROP_HALF_WIDTH, y + PROP_TOP, canvas.width / scale, canvas.height / scale);
   }
 
   renderInteractionLabel(ctx: CanvasRenderingContext2D, x: number, y: number, label: string, screenWidth: number): void {

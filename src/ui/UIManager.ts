@@ -223,6 +223,7 @@ export class UIManager {
       this.hudView.update(getState(), getPlayer(), getStats());
     });
 
+    this.eventBus.on('ui:health', () => this.hudView.updateHealth(getState()));
     this.eventBus.on('ui:refresh', () => {
       this.refreshAll(getState, getPlayer, getStats);
     });

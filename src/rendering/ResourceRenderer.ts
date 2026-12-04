@@ -49,8 +49,27 @@ function drawSpentNode(ctx: CanvasRenderingContext2D, node: ResourceNode, ground
   ctx.restore();
 }
 
+const ROCK_LAYER_LEFT = -52;
+const ROCK_LAYER_TOP = -46;
+const ROCK_LAYER_WIDTH = 104;
+const ROCK_LAYER_HEIGHT = 74;
+
 export class ResourceRenderer {
   private readonly rocks = new WeakMap<ResourceNode, ReturnType<typeof buildRock>>();
+  private rockLayers = new WeakMap<ResourceNode, { stage: number; canvas: HTMLCanvasElement }>();
+  private rasterScale = 0;
+  private previousScale = 0;
+  private layerScale = 0;
+
+  beginFrame(scale: number): void {
+    this.rasterScale = scale === this.previousScale && scale <= 3 ? scale : 0;
+    this.previousScale = scale;
+    if (this.rasterScale && this.rasterScale !== this.layerScale) {
+      this.layerScale = this.rasterScale;
+      this.rockLayers = new WeakMap();
+    }
+  }
+
   private readonly backgroundNodes: ResourceNode[] = [];
   private readonly foregroundNodes: ResourceNode[] = [];
   private readonly lockedIslands = new Set<string>();
@@ -112,7 +131,7 @@ export class ResourceRenderer {
           fruitSeed: Math.imul(Math.round(n.x * 100), 73856093) ^ Math.imul(Math.round(n.y * 100), 19349663),
           near: Math.max(0, 1 - distance / (stats.reachRadius + n.radius)),
           active: n.hitAnim
-        });
+        }, { rasterScale: this.rasterScale });
       } else if (n.type === 'rock') {
         let rock = this.rocks.get(n);
         if (!rock) {
@@ -121,7 +140,8 @@ export class ResourceRenderer {
           this.rocks.set(n, rock);
         }
         const damageStage = Math.min(3, Math.floor((1 - n.hp / n.maxHp) * 4));
-        drawRock(ctx, rock, 0, ground, damageStage, n.hitAnim);
+        if (n.hitAnim > 0 || !this.rasterScale) drawRock(ctx, rock, 0, ground, damageStage, n.hitAnim);
+        else this.drawRockLayer(ctx, n, rock, ground, damageStage);
       } else if (n.type === 'iron') {
         const scale = n.radius / 10.5;
         ctx.save();
@@ -168,5 +188,24 @@ export class ResourceRenderer {
 
       ctx.restore();
     }
+  }
+
+  private drawRockLayer(
+    ctx: CanvasRenderingContext2D, node: ResourceNode, rock: ReturnType<typeof buildRock>, ground: number, stage: number
+  ): void {
+    let layer = this.rockLayers.get(node);
+    const scale = this.rasterScale;
+    if (layer?.stage !== stage) {
+      const canvas = layer?.canvas ?? document.createElement('canvas');
+      canvas.width = Math.ceil(ROCK_LAYER_WIDTH * scale);
+      canvas.height = Math.ceil(ROCK_LAYER_HEIGHT * scale);
+      const raster = canvas.getContext('2d')!;
+      raster.setTransform(scale, 0, 0, scale, -ROCK_LAYER_LEFT * scale, -ROCK_LAYER_TOP * scale);
+      drawRock(raster, rock, 0, 0, stage, 0);
+      layer = { stage, canvas };
+      this.rockLayers.set(node, layer);
+    }
+    const { canvas } = layer;
+    ctx.drawImage(canvas, ROCK_LAYER_LEFT, ground + ROCK_LAYER_TOP, canvas.width / scale, canvas.height / scale);
   }
 }

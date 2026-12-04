@@ -5,6 +5,8 @@ import { WAREHOUSE_POSITION } from '../config/buildings.ts';
 /** Atualiza os sistemas de simulação na ordem de execução do jogo. */
 export class GameSimulationController {
   private unloadTimer = 0;
+  private pendingUiTick = false;
+  private pendingAutosave = false;
 
   constructor(
     private readonly context: GameRuntimeContext,
@@ -131,7 +133,11 @@ export class GameSimulationController {
     }
 
     // 8. Atualizações periódicas da interface e autosave.
-    if (clockInfo.shouldTickUI && !isCatchingUp) {
+    this.pendingUiTick ||= clockInfo.shouldTickUI;
+    this.pendingAutosave ||= clockInfo.shouldAutoSave;
+
+    if (this.pendingUiTick && !isCatchingUp) {
+      this.pendingUiTick = false;
       c.ui.hudView.update(state, player, stats);
       c.ui.refreshActiveModalResources?.(state, player, stats);
       if (c.ui.activeModal === 'modalAirship') {
@@ -139,13 +145,17 @@ export class GameSimulationController {
       }
     }
 
-    if (clockInfo.shouldAutoSave) {
+    if (this.pendingAutosave && !isCatchingUp) {
+      this.pendingAutosave = false;
       c.saveService.save(state, player, c.audio.settings, true);
     }
   }
 
   resetTimers(): void {
     this.unloadTimer = 0;
+    this.pendingUiTick = false;
+    this.pendingAutosave = false;
     this.context.renderer?.effectsRenderer.clearWarehouseTransfers();
+    this.context.renderer?.effectsRenderer.clearCombatFeedback();
   }
 }

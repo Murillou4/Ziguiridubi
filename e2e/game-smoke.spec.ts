@@ -420,3 +420,54 @@ test('mantém todos os modais dentro da viewport compacta e com conteúdo roláv
     await page.evaluate(() => window.gameApp.services.ui.closeAllModals());
   }
 });
+
+
+test('continua a produção em segundo plano e retoma o desenho ao voltar', async ({ page, isMobile }) => {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => Boolean(window.gameApp));
+  const start = page.locator('#btnStartGame');
+  if (isMobile) await start.tap();
+  else await start.click();
+  await page.waitForFunction(() => window.gameApp?.isPlaying);
+
+  const result = await page.evaluate(async () => {
+    const app = window.gameApp;
+    const { renderer } = app.services;
+    const render = renderer.render;
+    let frames = 0;
+    renderer.render = function (...args) {
+      frames++;
+      return render.apply(this, args);
+    };
+    const visibility = (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    try {
+      app.state.builds.sawmill.built = true;
+      app.state.upgrades.autoMachines = 1;
+      app.state.storage.wood = 8;
+      app.state.machines.sawmill.progress = .99;
+      const planks = app.state.storage.planks;
+      const time = app.clock.worldTime;
+      visibility(true);
+      const deadline = performance.now() + 3000;
+      while (app.clock.worldTime - time <= .05 || app.state.storage.planks <= planks) {
+        if (performance.now() >= deadline) break;
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      const background = { frames, time: app.clock.worldTime - time, planks: app.state.storage.planks - planks };
+      visibility(false);
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return { background, frames };
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+      renderer.render = render;
+    }
+  });
+  expect(result.background.frames).toBe(0);
+  expect(result.background.time).toBeGreaterThan(.05);
+  expect(result.background.planks).toBeGreaterThan(0);
+  expect(result.frames).toBeGreaterThan(0);
+});

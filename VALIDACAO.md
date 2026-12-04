@@ -200,3 +200,20 @@ O [cenário de progressão](playwright-report/m6-ascensao/index.html) passou em 
 Cada rota tem opção segura e alternativa com risco. A alternativa demora 15% a mais, mostra a chance de falha e pode trazer cargas raras. O encontro ocorre no meio da viagem, com uma frente de tempestade ou um bando de Roc das Correntes. O sorteio fica no save desde a partida. O Explorador reduz a chance de falha em 16 pontos percentuais e fica reservado até o resgate. Cada Ascensão eleva o risco em dois pontos, até dez pontos adicionais. Em caso de falha, o dirigível retorna com metade de cada insumo da carga inicial, arredondada para baixo. A falha não altera o ciclo nem registra uma viagem bem-sucedida para contratos.
 
 O build final e os 131 testes unitários passaram. A [rodada E2E completa](playwright-report/m7-expansao/index.html) teve 34 casos aprovados e 10 pulados conforme o perfil de navegador. Após vincular a formação dos invasores à seed e ao ciclo, os [oito cenários de revalidação](playwright-report/expansao-revalidacao/index.html) passaram em Chromium desktop e mobile emulado. O roteiro cobre rotas segura e de risco, perda parcial, escolta e retomada. A recarga usou saves locais no navegador. Exportação e importação JSON e por código foram verificadas em teste. A sincronização foi verificada com um serviço de nuvem simulado.
+
+
+## Desempenho de combate e navegação · 30/11/2026
+
+O script [measure-game-performance.mjs](scripts/measure-game-performance.mjs) mede o loop real em Chromium. As cenas usam encontros, clima e progressão preparados. Os golpes, o desmaio e a produção ocorrem pelo loop do jogo durante a coleta. Com o servidor local aberto, execute `node scripts/measure-game-performance.mjs`. Use `PERF_URL` para outro endereço ou `PERF_PROFILE` para isolar um perfil. O JSON informa GPU, resolução interna, p50, p95, p99 e o maior intervalo após um golpe.
+
+A reprodução inicial do dano em Chromium com renderização por software registrou 283 ms perto de um golpe. No reteste do build final com a GTX 1050 Ti, o combate noturno teve estes resultados em três rodadas.
+
+| Perfil | p95 de quadro | Maior intervalo após dano comum |
+| --- | --- | --- |
+| Chromium desktop | 13,4–13,5 ms | 13,6 ms |
+| Chromium móvel emulado | 13,4 ms | 13,5 ms |
+| Chromium desktop com CPU limitada em 4× | 26,8–40,0 ms | 66,8 ms |
+
+Ataques em área e projéteis também registraram dano nos três perfis. A automação em CPU limitada ficou em cerca de 40 ms no p95. No primeiro desmaio, houve picos isolados de 226,5 ms em desktop e 146,7 ms com CPU limitada na rodada de renderização. Um teste isolado com o CSS compilado ainda registrou 213,4 ms no primeiro desmaio. A medição exploratória no WebKit móvel emulado processou toque, dano e gravação local com p95 entre 100 e 117 ms nas duas medições. Notebook de GPU integrada e celular físico ficaram fora da validação.
+
+O build, os 185 testes unitários e 35 cenários de navegador passaram. A regressão de navegador inclui reação a dano no loop real, salvamento ao sair e produção em segundo plano com retomada do desenho. As capturas compararam o filtro de dano original com a composição no sprite e verificaram a luz da lanterna na borda da área iluminada.
