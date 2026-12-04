@@ -142,4 +142,57 @@ describe('GameLoop background execution & timing', () => {
 
     loop.stop();
   });
+
+  it('reports animation FPS independently of fallback renders and time spent in a hidden tab', () => {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('document', page);
+    let nextFrame: FrameRequestCallback;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+    const onRender = vi.fn();
+    const onFrameRate = vi.fn();
+    const loop = new GameLoop(vi.fn(), onRender);
+    const frameAt = (timestamp: number) => {
+      mockNow = timestamp;
+      nextFrame(timestamp);
+    };
+    loop.setFrameRateListener(onFrameRate);
+    loop.start();
+    frameAt(1000);
+
+    for (let frame = 1; frame <= 60; frame++) {
+      frameAt(1000 + Math.round(frame * 1000 / 60));
+    }
+    expect(onFrameRate.mock.calls).toEqual([[null], [60]]);
+
+    onRender.mockClear();
+    for (let frame = 1; frame <= 15; frame++) {
+      mockNow += 50;
+      loop.onBackgroundTick();
+      frameAt(2000 + Math.round(frame * 1000 / 15));
+    }
+    expect(onRender).toHaveBeenCalledTimes(30);
+    expect(onFrameRate.mock.calls).toEqual([[null], [60], [15]]);
+
+    frameAt(3500);
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(onFrameRate).toHaveBeenLastCalledWith(null);
+    mockNow = 13000;
+    page.hidden = false;
+    page.dispatchEvent(new Event('visibilitychange'));
+    onFrameRate.mockClear();
+
+    frameAt(13000);
+    expect(onFrameRate).not.toHaveBeenCalled();
+    for (let frame = 1; frame <= 15; frame++) {
+      frameAt(13000 + Math.round(frame * 1000 / 15));
+    }
+    expect(onFrameRate.mock.calls).toEqual([[15]]);
+    loop.stop();
+  });
 });

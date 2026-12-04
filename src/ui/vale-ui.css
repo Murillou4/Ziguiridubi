@@ -1042,6 +1042,12 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
   pointer-events: none;
 }
 .hud-save-feedback .vale-chip { padding: 3px 6px; font-size: .66rem; }
+.hud-save-feedback .hud-fps {
+  min-inline-size: 5rem;
+  text-align: center;
+  font: 700 .75rem/1.25 var(--vale-numbers);
+  white-space: nowrap;
+}
 .hud-save-feedback .cloud-save-status { margin: 0; }
 .online-players { color: var(--vale-muted); }
 .online-players[data-connected] { color: var(--vale-moss-ink); }

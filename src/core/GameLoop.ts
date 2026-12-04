@@ -1,6 +1,9 @@
 export type UpdateFn = (dt: number, isCatchingUp?: boolean) => void;
 export type RenderFn = () => void;
 
+type FrameRateListener = (fps: number | null) => void;
+const FPS_SAMPLE_MS = 1000;
+
 export interface GameLoopOptions {
   /** Intervalo em milissegundos para o batimento cardíaco em segundo plano (padrão: 30ms ~33Hz). */
   backgroundTickIntervalMs?: number;
@@ -23,6 +26,9 @@ export class GameLoop {
   private readonly maxSubStepSec: number;
   private readonly maxCatchupSec: number;
   private boundVisibilityChange: (() => void) | null = null;
+  private frameRateListener: FrameRateListener | null = null;
+  private frameWindowStart: number | null = null;
+  private frameCount = 0;
 
   constructor(
     onUpdate: UpdateFn,
@@ -38,6 +44,11 @@ export class GameLoop {
 
   get running(): boolean {
     return this.isRunning;
+  }
+
+  setFrameRateListener(listener: FrameRateListener | null): void {
+    this.frameRateListener = listener;
+    this.resetFrameRate();
   }
 
   start(): void {
@@ -62,6 +73,7 @@ export class GameLoop {
 
   stop(): void {
     this.isRunning = false;
+    this.resetFrameRate();
     if (this.animFrameId !== null && typeof cancelAnimationFrame !== 'undefined') {
       cancelAnimationFrame(this.animFrameId);
       this.animFrameId = null;
@@ -110,11 +122,36 @@ export class GameLoop {
 
     this.stepSimulation(elapsedSec);
     this.onRender();
+    this.sampleFrameRate(timestamp);
 
     if (typeof requestAnimationFrame !== 'undefined') {
       this.animFrameId = requestAnimationFrame(this.step);
     }
   };
+
+  private sampleFrameRate(timestamp: number): void {
+    if (!this.frameRateListener || (typeof document !== 'undefined' && document.hidden)) return;
+
+    if (this.frameWindowStart === null) {
+      this.frameWindowStart = timestamp;
+      return;
+    }
+
+    this.frameCount++;
+    const elapsedMs = timestamp - this.frameWindowStart;
+    if (elapsedMs < FPS_SAMPLE_MS) return;
+
+    const fps = Math.round(this.frameCount * 1000 / elapsedMs);
+    this.frameWindowStart = timestamp;
+    this.frameCount = 0;
+    this.frameRateListener(fps);
+  }
+
+  private resetFrameRate(): void {
+    this.frameWindowStart = null;
+    this.frameCount = 0;
+    this.frameRateListener?.(null);
+  }
 
   /**
    * Ticker em segundo plano acionado pelo Web Worker (imune a throttling de timers em abas inativas)
@@ -152,6 +189,7 @@ export class GameLoop {
 
   private handleVisibilityChange(): void {
     if (!this.isRunning || typeof document === 'undefined') return;
+    this.resetFrameRate();
 
     if (!document.hidden) {
       // Ao voltar para a aba ativa:

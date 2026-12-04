@@ -73,6 +73,12 @@ export class HUDView {
 
   constructor(private inventorySystem: InventorySystem) {}
 
+  updateFrameRate(fps: number | null): void {
+    const counter = document.getElementById('hudFps');
+    const label = `${fps ?? '—'} FPS`;
+    if (counter && counter.textContent !== label) counter.textContent = label;
+  }
+
   update(state: GameState, player: PlayerState, stats: DerivedStats): void {
     this.updateResourceBar(state, player);
     this.updateBackpackAndDash(player, stats);

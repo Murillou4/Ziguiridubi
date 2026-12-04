@@ -241,6 +241,7 @@ export class GameApp {
         renderer.camera.zoom = 1;
         renderer.camera.recenter(this.player.x, this.player.y);
         this.isPlaying = true;
+        this.loop.setFrameRateListener(fps => ui.hudView.updateFrameRate(fps));
         onlinePlayers.setPlaying(true);
         ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
       },
@@ -260,6 +261,7 @@ export class GameApp {
       leaveGame: () => {
         if (this.isPlaying) saveService.save(this.state, this.player, audio.settings);
         this.isPlaying = false;
+        this.loop.setFrameRateListener(null);
         onlinePlayers.setPlaying(false);
         input.resetInputs();
         ui.closeAllModals();
