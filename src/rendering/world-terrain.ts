@@ -147,7 +147,15 @@ const TERRAIN_PROFILES: Record<string, TerrainProfile> = {
 // ============================================================================
 // Estruturas da decoração e da fauna dinâmica
 // ============================================================================
-interface Tuft { x: number; y: number; h: number; spread: number; ph: number; kind: GrassKind }
+interface GrassBlade {
+  startX: number; controlX: number; controlY: number;
+  endX: number; endY: number; controlSway: number;
+}
+
+interface Tuft {
+  x: number; y: number; h: number; phase: number; ripple: number;
+  blades: GrassBlade[];
+}
 interface Flower { x: number; y: number; h: number; ph: number; kind: number; col: number; size: number }
 interface Accent { x: number; y: number; size: number; kind: AccentKind; variant: number }
 interface Mushroom { x: number; y: number; r: number; ph: number; cap: number }
@@ -339,6 +347,23 @@ function decorFits(isl: IslandDef, x: number, y: number, pad: number): boolean {
     Math.abs(y - isl.y) <= isl.h / 2 - 26 - pad && !blocked(x, y, pad);
 }
 
+function grassBlades(x: number, y: number, h: number, spread: number, kind: GrassKind): GrassBlade[] {
+  const blade = (startX: number, controlX: number, controlY: number, endX: number, endY: number, controlSway: number) => ({
+    startX: x + startX, controlX: x + controlX, controlY: y - h * controlY,
+    endX: x + endX, endY: y - h * endY, controlSway
+  });
+  if (kind === 'fan') {
+    return [-2, -1, 0, 1, 2].map(i => blade(i * 1.2, i * 2, .64, i * spread * .47, 1.16 - Math.abs(i) * .24, .4));
+  }
+  if (kind === 'bent') {
+    return [0, 1, 2].map(i => blade(-i * 2, 0, 1.25 - i * .17, spread * (.9 - i * .17), .8 - i * .18, .5));
+  }
+  return [
+    blade(-1.5, -3, .55, -spread * .4, 1, .3),
+    blade(1.5, 1, .45, spread * .3, .74, .4)
+  ];
+}
+
 function randomTimer(rng: () => number, range: [number, number]): number {
   return range[0] + rng() * (range[1] - range[0]);
 }
@@ -391,7 +416,10 @@ function buildDecor(isl: IslandDef): Decor {
       const y = c[1] + Math.sin(a) * r * 0.62;
       const h = 4 + rng() * profile.grassHeight * (1 - r / span * 0.4);
       if (!decorFits(isl, x, y, h + 3)) continue;
-      decor.tufts[Math.floor(rng() * 3)].push({ x, y, h, spread: 0.4 + rng() * 0.65, ph: rng() * TAU, kind });
+      const color = Math.floor(rng() * 3);
+      const spread = h * (.4 + rng() * .65);
+      const ripple = rng() * TAU;
+      decor.tufts[color].push({ x, y, h, phase: x * .012 + y * .006, ripple, blades: grassBlades(x, y, h, spread, kind) });
     }
   }
 
@@ -1164,25 +1192,43 @@ function nearResource(nodes: readonly ResourceNode[], x: number, y: number, padd
   return false;
 }
 
-export function drawIslandGround(
-  ctx: CanvasRenderingContext2D,
-  isl: IslandDef,
-  t: number,
-  view?: ViewRect,
-  focus?: FocusPoint,
-  lighting?: IslandLighting,
-  nodes: readonly ResourceNode[] = []
-): void {
-  if (!islandVisible(isl, view, 40)) return;
-  const d = getDecor(isl);
-  const pal = d.pal;
-  const baseAlpha = ctx.globalAlpha;
-  const daylight = lighting?.daylight ?? 1;
-  const resources = nodes.filter(node => node.islandId === isl.id);
+type GroundDecor = Pick<Decor, 'pebbles' | 'tufts' | 'accents' | 'mushrooms' | 'flowers' | 'glints'>;
+type NodeFootprint = Pick<ResourceNode, 'x' | 'y' | 'radius'>;
 
-  ctx.save();
-  traceIslandSurface(ctx, isl);
-  ctx.clip();
+const groundDecorCache = new WeakMap<Decor, { footprints: NodeFootprint[]; decor: GroundDecor }>();
+
+function groundDecorFor(d: Decor, resources: readonly ResourceNode[]): GroundDecor {
+  const cached = groundDecorCache.get(d);
+  if (cached && cached.footprints.length === resources.length && resources.every((node, index) => {
+    const previous = cached.footprints[index];
+    return previous.x === node.x && previous.y === node.y && previous.radius === node.radius;
+  })) return cached.decor;
+
+  const keep = (entry: FocusPoint, padding: number) => !nearResource(resources, entry.x, entry.y, padding);
+  const decor = {
+    pebbles: d.pebbles.filter(p => keep(p, 5)),
+    tufts: d.tufts.map(tufts => tufts.filter(t => keep(t, 4))),
+    accents: d.accents.filter(a => keep(a, 24 * a.size)),
+    mushrooms: d.mushrooms.filter(m => keep(m, 12)),
+    flowers: d.flowers.filter(f => keep(f, f.h + 5)),
+    glints: d.glints.filter(g => keep(g, 8))
+  };
+  groundDecorCache.set(d, { footprints: resources.map(({ x, y, radius }) => ({ x, y, radius })), decor });
+  return decor;
+}
+
+interface TerrainLayer {
+  canvas: HTMLCanvasElement;
+  scale: number;
+  alpha: number;
+  ground: GroundDecor;
+}
+
+const terrainLayers = new WeakMap<IslandDef, TerrainLayer>();
+
+function drawStaticGround(
+  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, pebbles: readonly Pebble[], view?: ViewRect
+): void {
   drawIslandRelief(ctx, isl);
 
   ctx.fillStyle = 'rgba(255,255,215,0.075)';
@@ -1202,9 +1248,8 @@ export function drawIslandGround(
     ctx.fill();
   }
 
-  for (let i = 0; i < d.pebbles.length; i++) {
-    const p = d.pebbles[i];
-    if (!inView(view, p.x, p.y, 10) || nearResource(resources, p.x, p.y, 5)) continue;
+  for (const p of pebbles) {
+    if (!inView(view, p.x, p.y, 10)) continue;
     ctx.fillStyle = 'rgba(20,40,20,0.18)';
     ctx.beginPath();
     ctx.ellipse(p.x + 0.8, p.y + 1.2, p.rx * 1.1, p.rx * 0.55, 0, 0, TAU);
@@ -1214,36 +1259,70 @@ export function drawIslandGround(
     ctx.ellipse(p.x, p.y, p.rx, p.rx * 0.65, 0, 0, TAU);
     ctx.fill();
   }
+}
+
+function drawGroundLayer(
+  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, ground: GroundDecor, view: ViewRect | undefined, scale: number
+): void {
+  if (!scale || scale * scale * isl.w * isl.h > 1_100_000) {
+    drawStaticGround(ctx, isl, d, ground.pebbles, view);
+    return;
+  }
+  const alpha = ctx.globalAlpha;
+  const left = isl.x - isl.w / 2;
+  const top = isl.y - isl.h / 2;
+  let layer = terrainLayers.get(isl);
+  if (layer?.scale !== scale || layer.alpha !== alpha || layer.ground !== ground) {
+    const canvas = layer?.canvas ?? document.createElement('canvas');
+    canvas.width = Math.ceil(isl.w * scale);
+    canvas.height = Math.ceil(isl.h * scale);
+    const raster = canvas.getContext('2d')!;
+    raster.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    raster.globalAlpha = alpha;
+    drawStaticGround(raster, isl, d, ground.pebbles);
+    layer = { canvas, scale, alpha, ground };
+    terrainLayers.set(isl, layer);
+  }
+  const { canvas } = layer;
+  ctx.globalAlpha = 1;
+  ctx.drawImage(canvas, left, top, canvas.width / scale, canvas.height / scale);
+  ctx.globalAlpha = alpha;
+}
+
+export function drawIslandGround(
+  ctx: CanvasRenderingContext2D,
+  isl: IslandDef,
+  t: number,
+  view?: ViewRect,
+  focus?: FocusPoint,
+  lighting?: IslandLighting,
+  nodes: readonly ResourceNode[] = [],
+  rasterScale = 0
+): void {
+  if (!islandVisible(isl, view, 40)) return;
+  const d = getDecor(isl);
+  const pal = d.pal;
+  const baseAlpha = ctx.globalAlpha;
+  const daylight = lighting?.daylight ?? 1;
+  const ground = groundDecorFor(d, nodes.filter(node => node.islandId === isl.id));
+
+  ctx.save();
+  traceIslandSurface(ctx, isl);
+  ctx.clip();
+  drawGroundLayer(ctx, isl, d, ground, view, rasterScale);
 
   ctx.lineCap = 'round';
   for (let k = 0; k < 3; k++) {
-    const arr = d.tufts[k];
+    const arr = ground.tufts[k];
     ctx.beginPath();
     for (let i = 0; i < arr.length; i++) {
       const g = arr[i];
-      if (!inView(view, g.x, g.y, 33) || nearResource(resources, g.x, g.y, 4)) continue;
-      const wave = Math.sin(t * 1.1 + g.x * 0.012 + g.y * 0.006) * 1.8 + Math.sin(t * 2.3 + g.ph) * 0.6;
-      const off = wave + bendFrom(g.x, g.y, focus);
-      const h = g.h;
-      const o = off * (h / 10);
-      const spread = h * g.spread;
-      if (g.kind === 'fan') {
-        for (let blade = -2; blade <= 2; blade++) {
-          ctx.moveTo(g.x + blade * 1.2, g.y);
-          ctx.quadraticCurveTo(g.x + blade * 2 + o * 0.4, g.y - h * 0.64,
-            g.x + blade * spread * 0.47 + o, g.y - h * (1.16 - Math.abs(blade) * 0.24));
-        }
-      } else if (g.kind === 'bent') {
-        for (let blade = 0; blade < 3; blade++) {
-          ctx.moveTo(g.x - blade * 2, g.y);
-          ctx.quadraticCurveTo(g.x + o * 0.5, g.y - h * (1.25 - blade * 0.17),
-            g.x + spread * (0.9 - blade * 0.17) + o, g.y - h * (0.8 - blade * 0.18));
-        }
-      } else {
-        ctx.moveTo(g.x - 1.5, g.y);
-        ctx.quadraticCurveTo(g.x - 3 + o * 0.3, g.y - h * 0.55, g.x - spread * 0.4 + o, g.y - h);
-        ctx.moveTo(g.x + 1.5, g.y);
-        ctx.quadraticCurveTo(g.x + 1 + o * 0.4, g.y - h * 0.45, g.x + spread * 0.3 + o, g.y - h * 0.74);
+      if (!inView(view, g.x, g.y, 33)) continue;
+      const wave = Math.sin(t * 1.1 + g.phase) * 1.8 + Math.sin(t * 2.3 + g.ripple) * .6;
+      const sway = (wave + bendFrom(g.x, g.y, focus)) * g.h / 10;
+      for (const blade of g.blades) {
+        ctx.moveTo(blade.startX, g.y);
+        ctx.quadraticCurveTo(blade.controlX + sway * blade.controlSway, blade.controlY, blade.endX + sway, blade.endY);
       }
     }
     ctx.strokeStyle = pal.blades[k];
@@ -1251,18 +1330,16 @@ export function drawIslandGround(
     ctx.stroke();
   }
 
-  for (const a of d.accents) {
-    if (!inView(view, a.x, a.y, 46) || nearResource(resources, a.x, a.y, 24 * a.size)) continue;
+  for (const a of ground.accents) {
+    if (!inView(view, a.x, a.y, 46)) continue;
     drawAccent(ctx, a, t);
   }
-  for (let i = 0; i < d.mushrooms.length; i++) {
-    const m = d.mushrooms[i];
-    if (!inView(view, m.x, m.y, 20) || nearResource(resources, m.x, m.y, 12)) continue;
+  for (const m of ground.mushrooms) {
+    if (!inView(view, m.x, m.y, 20)) continue;
     drawMushroom(ctx, m, t);
   }
-  for (let i = 0; i < d.flowers.length; i++) {
-    const f = d.flowers[i];
-    if (!inView(view, f.x, f.y, 42) || nearResource(resources, f.x, f.y, f.h + 5)) continue;
+  for (const f of ground.flowers) {
+    if (!inView(view, f.x, f.y, 42)) continue;
     drawFlower(ctx, f, t, pal, bendFrom(f.x, f.y, focus) * 0.7);
   }
 
@@ -1270,9 +1347,8 @@ export function drawIslandGround(
   if (daylight > 0.2) {
     ctx.strokeStyle = '#fffbe0';
     ctx.lineWidth = 0.9;
-    for (let i = 0; i < d.glints.length; i++) {
-      const g = d.glints[i];
-      if (!inView(view, g.x, g.y, 6) || nearResource(resources, g.x, g.y, 8)) continue;
+    for (const g of ground.glints) {
+      if (!inView(view, g.x, g.y, 6)) continue;
       const s = Math.sin(t * 1.7 + g.ph);
       if (s <= 0.1) continue;
       const a = s * s * s * daylight;

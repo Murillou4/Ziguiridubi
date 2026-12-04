@@ -239,15 +239,24 @@ describe('WorldSystem cloud updates', () => {
       restore: vi.fn(() => ops.push('restore')),
       translate: vi.fn(),
       scale: vi.fn(),
-      beginPath: vi.fn(() => ops.push('beginPath')),
-      moveTo: vi.fn(() => ops.push('moveTo')),
-      ellipse: vi.fn(() => ops.push('ellipse')),
-      closePath: vi.fn(() => ops.push('closePath')),
-      fill: vi.fn(() => ops.push('fill'))
+      fill: vi.fn()
     } as unknown as CanvasRenderingContext2D;
 
-    const renderer = new WorldRenderer();
-    renderer.renderClouds(ctx, [{ x: 0, y: 0, scale: 1, speed: 10, alpha: 0.3, puffs: geom.puffs }]);
+    vi.stubGlobal('Path2D', class {
+      moveTo() { ops.push('moveTo'); }
+      ellipse() { ops.push('ellipse'); }
+      closePath() { ops.push('closePath'); }
+    });
+    try {
+      const renderer = new WorldRenderer();
+      const clouds = [{ x: 0, y: 0, scale: 1, speed: 10, alpha: 0.3, puffs: geom.puffs }];
+      renderer.renderClouds(ctx, clouds);
+      const pathOps = ops.length;
+      renderer.renderClouds(ctx, clouds);
+      expect(ops.slice(pathOps)).toEqual(['save', 'restore']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
 
     for (let i = 0; i < ops.length; i++) {
       if (ops[i] === 'ellipse') {
@@ -255,6 +264,7 @@ describe('WorldSystem cloud updates', () => {
         expect(ops[i + 1]).toBe('closePath');
       }
     }
-    expect(ctx.fill).toHaveBeenCalledTimes(4);
+    expect(ops.filter(op => op === 'ellipse')).toHaveLength(geom.puffs.length * 4);
+    expect(ctx.fill).toHaveBeenCalledTimes(8);
   });
 });

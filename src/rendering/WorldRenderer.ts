@@ -96,8 +96,7 @@ function resolveCloudPalette(sky?: SkyPalette, lighting?: IslandLighting): Cloud
 
 const DEFAULT_CLOUD_GEOMETRY = createRandomCloudGeometry(() => 0.2);
 
-function appendCloudLayerPath(
-  ctx: CanvasRenderingContext2D,
+function makeCloudLayerPath(
   puffs: readonly CloudPuff[],
   offsetX: number,
   offsetY: number,
@@ -105,8 +104,8 @@ function appendCloudLayerPath(
   scaleRy: number,
   padRx: number = 0,
   padRy: number = 0
-): void {
-  ctx.beginPath();
+): Path2D {
+  const path = new Path2D();
   for (let i = 0; i < puffs.length; i++) {
     const p = puffs[i];
     const cx = p.x + offsetX;
@@ -114,10 +113,11 @@ function appendCloudLayerPath(
     const rx = Math.max(1, p.rx * scaleRx + padRx);
     const ry = Math.max(1, p.ry * scaleRy + padRy);
     // Inicia cada subcaminho explicitamente para evitar linhas retas ligando os volumes.
-    ctx.moveTo(cx + rx, cy);
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
-    ctx.closePath();
+    path.moveTo(cx + rx, cy);
+    path.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+    path.closePath();
   }
+  return path;
 }
 
 export function roundRect(
@@ -138,6 +138,10 @@ export function roundRect(
 }
 
 export class WorldRenderer {
+  private readonly cloudPaths = new WeakMap<readonly CloudPuff[], readonly Path2D[]>();
+  private lastIslandScale = 0;
+  private stars?: { width: number; height: number; layers: Path2D[] };
+
   renderSky(ctx: CanvasRenderingContext2D, w: number, h: number, sky?: SkyPalette): void {
     const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
     bgGrad.addColorStop(0, sky?.top ?? '#193547');
@@ -157,10 +161,18 @@ export class WorldRenderer {
       ctx.fillRect(0, h * 0.45, w, h * 0.55);
     }
     if (sky.starAlpha > 0) {
+      if (this.stars?.width !== w || this.stars.height !== h) {
+        const layers = Array.from({ length: 5 }, () => new Path2D());
+        for (let i = 0; i < 64; i++) {
+          layers[i % 5].rect(w * ((i * 613 + 53) % 997) / 997,
+            h * ((i * 197 + 97) % 991) / 991, i % 9 === 0 ? 2 : 1, 1);
+        }
+        this.stars = { width: w, height: h, layers };
+      }
       ctx.fillStyle = '#fff4de';
-      for (let i = 0; i < 64; i++) {
-        ctx.globalAlpha = sky.starAlpha * (0.35 + (i % 5) * 0.12);
-        ctx.fillRect(w * ((i * 613 + 53) % 997) / 997, h * ((i * 197 + 97) % 991) / 991, i % 9 === 0 ? 2 : 1, 1);
+      for (const [index, layer] of this.stars.layers.entries()) {
+        ctx.globalAlpha = sky.starAlpha * (0.35 + index * 0.12);
+        ctx.fill(layer);
       }
     }
     ctx.restore();
@@ -322,6 +334,16 @@ export class WorldRenderer {
         continue;
       }
 
+      let paths = this.cloudPaths.get(puffs);
+      if (!paths) {
+        paths = [
+          makeCloudLayerPath(puffs, 0, 1, 1, 1, 6, 5),
+          makeCloudLayerPath(puffs, 2.5, 5.5, 0.98, 0.94),
+          makeCloudLayerPath(puffs, 0, 0, 1, 1),
+          makeCloudLayerPath(puffs, -3.5, -4.5, 0.76, 0.72)
+        ];
+        this.cloudPaths.set(puffs, paths);
+      }
       const effAlpha = clamp(c.alpha * palette.alphaFactor, 0, 1);
 
       ctx.save();
@@ -331,26 +353,22 @@ export class WorldRenderer {
       // 1. Halo atmosférico externo suave
       ctx.globalAlpha = baseAlpha * effAlpha * 0.28;
       ctx.fillStyle = palette.halo;
-      appendCloudLayerPath(ctx, puffs, 0, 1, 1, 1, 6, 5);
-      ctx.fill();
+      ctx.fill(paths[0]);
 
       // 2. Base sombreada 2.5D (luz vinda do canto superior esquerdo)
       ctx.globalAlpha = baseAlpha * effAlpha * 0.72;
       ctx.fillStyle = palette.shadow;
-      appendCloudLayerPath(ctx, puffs, 2.5, 5.5, 0.98, 0.94);
-      ctx.fill();
+      ctx.fill(paths[1]);
 
       // 3. Corpo principal da nuvem
       ctx.globalAlpha = baseAlpha * effAlpha;
       ctx.fillStyle = palette.body;
-      appendCloudLayerPath(ctx, puffs, 0, 0, 1, 1);
-      ctx.fill();
+      ctx.fill(paths[2]);
 
       // 4. Realce superior iluminado pelo sol
       ctx.globalAlpha = baseAlpha * effAlpha * 0.65;
       ctx.fillStyle = palette.highlight;
-      appendCloudLayerPath(ctx, puffs, -3.5, -4.5, 0.76, 0.72);
-      ctx.fill();
+      ctx.fill(paths[3]);
 
       ctx.restore();
     }
@@ -364,8 +382,11 @@ export class WorldRenderer {
     view?: ViewRect,
     focus?: FocusPoint,
     lighting?: IslandLighting,
-    nodes: readonly ResourceNode[] = []
+    nodes: readonly ResourceNode[] = [],
+    scale = 0
   ): void {
+    const rasterScale = this.lastIslandScale === scale ? scale : 0;
+    this.lastIslandScale = scale;
     islands.forEach(isl => {
       const left = isl.x - isl.w / 2;
       const top = isl.y - isl.h / 2;
@@ -386,7 +407,7 @@ export class WorldRenderer {
       traceIslandSurface(ctx, isl);
       ctx.fill();
 
-      drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes);
+      drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes, rasterScale);
 
       if (isl.id === 'hub') {
         // Praça de terra batida, com borda irregular e pedras discretas.

@@ -5,7 +5,12 @@ import { EventBus } from '../core/EventBus.ts';
 import type { RecoveryItem } from '../domain/Combat.ts';
 import type { CloudSaveSync } from './CloudSaveSync.ts';
 
+const COMBAT_CHECKPOINT_TIMEOUT_MS = 250;
+
 export class SaveService {
+  private queuedCheckpoint?: { state: GameState; player: PlayerState; audio: AudioSettings };
+  private checkpointDeadline?: ReturnType<typeof setTimeout>;
+  private checkpointAfterFrame?: ReturnType<typeof setTimeout>;
   private repository: SaveRepository;
   private migrator: SaveMigrator;
   private cloud: CloudSaveSync | null = null;
@@ -20,8 +25,34 @@ export class SaveService {
   }
 
   useCloud(session: CloudSaveSync | null): void {
-    if (this.cloud !== session) this.cloud?.close();
+    if (this.cloud === session) return;
+    this.flushQueuedCheckpoint();
+    this.cloud?.close();
     this.cloud = session;
+  }
+
+  queueCheckpoint(state: GameState, player: PlayerState, audio: AudioSettings): void {
+    this.queuedCheckpoint = { state, player, audio };
+    this.checkpointDeadline ??= setTimeout(() => this.flushQueuedCheckpoint(), COMBAT_CHECKPOINT_TIMEOUT_MS);
+  }
+
+  afterFrame(): void {
+    if (this.queuedCheckpoint && this.checkpointAfterFrame === undefined) {
+      this.checkpointAfterFrame = setTimeout(() => this.flushQueuedCheckpoint(), 0);
+    }
+  }
+
+  cancelQueuedCheckpoint(): void {
+    clearTimeout(this.checkpointDeadline);
+    clearTimeout(this.checkpointAfterFrame);
+    this.checkpointDeadline = undefined;
+    this.checkpointAfterFrame = undefined;
+    this.queuedCheckpoint = undefined;
+  }
+
+  private flushQueuedCheckpoint(): void {
+    const checkpoint = this.queuedCheckpoint;
+    if (checkpoint) this.save(checkpoint.state, checkpoint.player, checkpoint.audio, true);
   }
 
   buildSavePayload(
@@ -59,6 +90,7 @@ export class SaveService {
     silent: boolean = false
   ): boolean {
     const payload = this.buildSavePayload(state, player, audioSettings);
+    this.cancelQueuedCheckpoint();
     const success = this.cloud ? this.cloud.checkpoint(payload) : this.repository.saveRaw(JSON.stringify(payload));
 
     if (success && !silent && this.eventBus) {
@@ -133,6 +165,7 @@ export class SaveService {
   }
 
   clear(): boolean {
+    this.cancelQueuedCheckpoint();
     return this.cloud ? true : this.repository.clear();
   }
 }

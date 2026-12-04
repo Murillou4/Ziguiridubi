@@ -1,6 +1,8 @@
 import type { AttackShape, EnemyAttackDefinition } from '../config/enemy-attacks.ts';
 import type { Position } from './defense-areas.ts';
 
+export const ENEMY_IMPACT_SECONDS = .26;
+
 export interface EnemyAttackArea {
   origin: Position;
   angle: number;

@@ -23,7 +23,8 @@ import { renderEndgameSites } from './endgame-sites.ts';
 import { renderDroneSurveys } from './drone-surveys.ts';
 import { getNearbyDroneCache } from '../domain/DroneFleet.ts';
 
-import { renderEnemies, renderEnemyTelegraphs } from './enemies.ts';
+import { renderEnemies } from './enemies.ts';
+import { renderEnemyProjectiles, renderEnemyTelegraphs } from './enemy-telegraphs.ts';
 import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
 
 import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
@@ -56,7 +57,7 @@ export class CanvasRenderer {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d')!;
+    this.ctx = canvas.getContext('2d', { alpha: false })!;
 
     this.camera = new Camera();
     this.worldRenderer = new WorldRenderer();
@@ -136,14 +137,17 @@ export class CanvasRenderer {
       }
       this.lastFaunaTime = worldTime;
     }
+    const renderScale = this.dpr * this.camera.zoom;
     this.worldRenderer.renderIslands(
-      ctx, worldSystem.islands, state, worldTime, view, player, realTime?.lighting, worldSystem.nodes
+      ctx, worldSystem.islands, state, worldTime, view, player, realTime?.lighting, worldSystem.nodes, renderScale
     );
     if (weather && !reducedMotion) this.worldRenderer.renderRainSplashes(ctx, worldSystem.islands, view, worldTime, weather.intensity);
 
     renderDefenseAreas(ctx, state);
 
     // 4. Obras e construções no mapa
+    this.buildingRenderer.beginFrame(renderScale);
+    this.resourceRenderer.beginFrame(renderScale);
     const nearbyBlueprint = showGuides ? buildingSystem.getNearbyBlueprint(player.x, player.y, state) : null;
     const guideOptions = {
       worldTime,
@@ -151,24 +155,32 @@ export class CanvasRenderer {
       trackedBlueprintId: state.trackedBuildId
     };
     const playerDepth = player.y + PLAYER_FEET_OFFSET;
+    const sceneryVisible = (x: number, y: number, width = 0, height = 0) =>
+      x + width + 220 >= view.x0 && x - 220 <= view.x1 &&
+      y + height + 130 >= view.y0 && y - 220 <= view.y1;
     const drawScenery = (foreground: boolean) => {
       for (const bp of buildingSystem.blueprints) {
         const inFront = !bp.isBridge && buildingGroundY(bp) > playerDepth;
         if (inFront !== foreground) continue;
         const progress = buildingSystem.getBlueprintProgress(bp, state);
-        this.buildingRenderer.renderProject(ctx, bp, state, progress, guideOptions, showGuides);
+        this.buildingRenderer.renderProject(
+          ctx, bp, state, progress, guideOptions, showGuides, sceneryVisible(bp.x, bp.y, bp.w, bp.h)
+        );
       }
-      if ((plazaBuildingGroundY(MERCHANT_POSITION.y) > playerDepth) === foreground) {
+      if ((plazaBuildingGroundY(MERCHANT_POSITION.y) > playerDepth) === foreground &&
+        sceneryVisible(MERCHANT_POSITION.x, MERCHANT_POSITION.y)) {
         this.buildingRenderer.renderMerchantStall(ctx, MERCHANT_POSITION.x, MERCHANT_POSITION.y, {
           active: activeModal === 'modalMerchant' ? 1 : 0
         });
       }
-      if ((plazaBuildingGroundY(WAREHOUSE_POSITION.y) > playerDepth) === foreground) {
+      if ((plazaBuildingGroundY(WAREHOUSE_POSITION.y) > playerDepth) === foreground &&
+        sceneryVisible(WAREHOUSE_POSITION.x, WAREHOUSE_POSITION.y)) {
         this.buildingRenderer.renderWorkbenchAndWarehouse(ctx, WAREHOUSE_POSITION.x, WAREHOUSE_POSITION.y, {
           active: activeModal === 'modalWorkshop' ? 1 : this.effectsRenderer.warehouseOpening
         });
       }
-      if (state.builds.airshipDock?.built && (AIRSHIP_WAREHOUSE_POSITION.y > playerDepth) === foreground) {
+      if (state.builds.airshipDock?.built && (AIRSHIP_WAREHOUSE_POSITION.y > playerDepth) === foreground &&
+        sceneryVisible(AIRSHIP_WAREHOUSE_POSITION.x, AIRSHIP_WAREHOUSE_POSITION.y)) {
         drawDockWarehouse(ctx, AIRSHIP_WAREHOUSE_POSITION.x, AIRSHIP_WAREHOUSE_POSITION.y, countStoredFlights(state.airship) > 0);
       }
       this.resourceRenderer.renderNodes(ctx, worldSystem.nodes, worldSystem.islands, state, stats, worldTime, player, foreground, view, reducedMotion);
@@ -185,11 +197,11 @@ export class CanvasRenderer {
     // 8b. Marcação no chão do recurso selecionado
     this.effectsRenderer.renderAttackTarget(ctx, player, stats);
 
-    renderEnemyTelegraphs(ctx, enemies, view);
-    renderEnemies(ctx, enemies, player, view, worldTime);
+    renderEnemyTelegraphs(ctx, enemies, view, reducedMotion);
+    renderEnemies(ctx, enemies, player, view, worldTime, reducedMotion);
     ctx.save();
     if (player.invulnTimer > 0) ctx.globalAlpha = .76;
-    const lanternLight = this.playerRenderer.renderPlayer(ctx, player, state, stats, worldTime, realTime?.period === 'night');
+    const lanternLight = this.playerRenderer.renderPlayer(ctx, player, state, stats, worldTime, realTime?.period === 'night', reducedMotion);
     ctx.restore();
     drawScenery(true);
 
@@ -197,7 +209,7 @@ export class CanvasRenderer {
     if (showGuides && !tutorial) this.effectsRenderer.renderProjectTrackerArrow(ctx, player, state);
 
     // 11. Drones Autônomos
-    this.droneRenderer.renderDrones(ctx, drones, worldTime);
+    this.droneRenderer.renderDrones(ctx, drones, worldTime, view, renderScale);
     renderDroneSurveys(ctx, state, view, worldTime);
     this.buildingRenderer.renderAirshipFlight(ctx, state, worldTime);
 
@@ -210,7 +222,10 @@ export class CanvasRenderer {
     // 12. Partículas & Textos Flutuantes
     this.effectsRenderer.renderWarehouseTransfers(ctx);
     if (!reducedMotion) this.effectsRenderer.renderParticles(ctx);
-    this.effectsRenderer.renderFloatingTexts(ctx);
+    renderEnemyProjectiles(ctx, enemies, view, reducedMotion);
+    this.effectsRenderer.renderCombatFeedback(ctx, player, reducedMotion);
+    this.effectsRenderer.renderFloatingTexts(ctx, reducedMotion);
+    this.effectsRenderer.renderCombatLoot(ctx, view, this.camera.zoom);
 
     if (storm) this.worldRenderer.renderStormDischarge(ctx, storm.strike, storm.discharge);
     ctx.restore();

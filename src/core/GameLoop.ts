@@ -16,6 +16,8 @@ export interface GameLoopOptions {
 export class GameLoop {
   private isRunning: boolean = false;
   private lastTimestamp: number = 0;
+  private pendingElapsed = 0;
+  private catchingUp = false;
   private animFrameId: number | null = null;
   private worker: Worker | null = null;
   private workerBlobUrl: string | null = null;
@@ -56,29 +58,21 @@ export class GameLoop {
     this.isRunning = true;
     this.lastTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
-    // 1. Inicia o ticker de segundo plano (Web Worker ou fallback timer)
-    this.startBackgroundTicker();
-
-    // 2. Registra listener de visibilidade de página
     if (typeof document !== 'undefined') {
       this.boundVisibilityChange = () => this.handleVisibilityChange();
       document.addEventListener('visibilitychange', this.boundVisibilityChange);
-    }
-
-    // 3. Inicia o loop de animação ativo (requestAnimationFrame) se suportado
-    if (typeof requestAnimationFrame !== 'undefined') {
-      this.animFrameId = requestAnimationFrame(this.step);
+      this.handleVisibilityChange();
+    } else {
+      this.requestFrame();
     }
   }
 
   stop(): void {
     this.isRunning = false;
     this.resetFrameRate();
-    if (this.animFrameId !== null && typeof cancelAnimationFrame !== 'undefined') {
-      cancelAnimationFrame(this.animFrameId);
-      this.animFrameId = null;
-    }
-
+    this.pendingElapsed = 0;
+    this.catchingUp = false;
+    this.cancelFrame();
     this.stopBackgroundTicker();
 
     if (this.boundVisibilityChange && typeof document !== 'undefined') {
@@ -108,26 +102,26 @@ export class GameLoop {
     }
   }
 
-  /** Loop do requestAnimationFrame (ativo quando a aba está em primeiro plano e visível). */
   private step = (timestamp: number): void => {
+    this.animFrameId = null;
+    if (!this.isRunning || (typeof document !== 'undefined' && document.hidden)) return;
+    this.advanceRuntime();
     if (!this.isRunning) return;
-
-    const now = typeof performance !== 'undefined' ? performance.now() : timestamp;
-    if (!this.lastTimestamp) {
-      this.lastTimestamp = now;
-    }
-
-    const elapsedSec = (now - this.lastTimestamp) / 1000;
-    this.lastTimestamp = now;
-
-    this.stepSimulation(elapsedSec);
+    this.requestFrame();
     this.onRender();
     this.sampleFrameRate(timestamp);
+  };
 
-    if (typeof requestAnimationFrame !== 'undefined') {
+  public onBackgroundTick = (): void => {
+    if (!this.isRunning || (typeof document !== 'undefined' && !document.hidden)) return;
+    this.advanceRuntime();
+  };
+
+  private requestFrame(): void {
+    if (this.animFrameId === null && typeof requestAnimationFrame !== 'undefined') {
       this.animFrameId = requestAnimationFrame(this.step);
     }
-  };
+  }
 
   private sampleFrameRate(timestamp: number): void {
     if (!this.frameRateListener || (typeof document !== 'undefined' && document.hidden)) return;
@@ -153,66 +147,48 @@ export class GameLoop {
     this.frameRateListener?.(null);
   }
 
-  /**
-   * Ticker em segundo plano acionado pelo Web Worker (imune a throttling de timers em abas inativas)
-   * ou pelo fallback de setInterval.
-   */
-  public onBackgroundTick = (): void => {
-    if (!this.isRunning) return;
-
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (!this.lastTimestamp) {
-      this.lastTimestamp = now;
-      return;
-    }
-
-    const elapsedMs = now - this.lastTimestamp;
-    const isHidden = typeof document !== 'undefined' && document.hidden;
-
-    // Se a aba estiver visível e o requestAnimationFrame estiver ativo e rodando (intervalo recente < 45ms),
-    // o rAF assume o update + render perfeitamente sincronizado com o monitor.
-    if (!isHidden && elapsedMs < 45) {
-      return;
-    }
-
-    // A aba está em segundo plano (document.hidden) OU o rAF parou de disparar.
-    // O ticker assume o avanço da simulação em tempo real.
-    this.lastTimestamp = now;
-    this.stepSimulation(elapsedMs / 1000);
-
-    // Se a aba não estiver oculta (ex.: rAF apenas perdeu um frame), mantém o canvas desenhado.
-    // Quando document.hidden for true, pulamos o onRender() para economizar bateria e GPU.
-    if (!isHidden) {
-      this.onRender();
-    }
-  };
+  private cancelFrame(): void {
+    if (this.animFrameId === null) return;
+    if (typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(this.animFrameId);
+    this.animFrameId = null;
+  }
 
   private handleVisibilityChange(): void {
     if (!this.isRunning || typeof document === 'undefined') return;
-    this.resetFrameRate();
+    if (document.hidden) {
+      this.resetFrameRate();
+      this.cancelFrame();
+      this.startBackgroundTicker();
+    } else {
+      this.stopBackgroundTicker();
+      this.requestFrame();
+    }
+  }
 
-    if (!document.hidden) {
-      // Ao voltar para a aba ativa:
-      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      if (this.lastTimestamp) {
-        const elapsedSec = (now - this.lastTimestamp) / 1000;
-        this.lastTimestamp = now;
-        this.stepSimulation(elapsedSec);
-      } else {
-        this.lastTimestamp = now;
+  private advanceRuntime(): void {
+    const now = performance.now();
+    const elapsed = Math.max(0, (now - this.lastTimestamp) / 1000);
+    this.lastTimestamp = now;
+    this.pendingElapsed = Math.min(this.maxCatchupSec, this.pendingElapsed + elapsed);
+    this.catchingUp ||= this.pendingElapsed > this.maxSubStepSec * 4;
+    const deadline = now + 4;
+
+    // Leave room for rendering and input after a stall or a suspended tab.
+    for (let steps = 0; this.isRunning && this.pendingElapsed > .0001 && steps < 64; steps++) {
+      const dt = Math.min(this.maxSubStepSec, this.pendingElapsed);
+      this.pendingElapsed -= dt;
+      const finalStep = this.pendingElapsed <= .0001;
+      this.onUpdate(dt, this.catchingUp && !finalStep);
+      if (finalStep) {
+        this.pendingElapsed = 0;
+        this.catchingUp = false;
       }
-
-      // Renderiza imediatamente para que o usuário veja a tela atualizada sem atraso
-      this.onRender();
-
-      // Garante que o loop de requestAnimationFrame está rodando
-      if (this.animFrameId === null && typeof requestAnimationFrame !== 'undefined') {
-        this.animFrameId = requestAnimationFrame(this.step);
-      }
+      if (performance.now() >= deadline) break;
     }
   }
 
   private startBackgroundTicker(): void {
+    if (this.worker || this.fallbackTimerId !== null) return;
     if (
       typeof window !== 'undefined' &&
       typeof Worker !== 'undefined' &&

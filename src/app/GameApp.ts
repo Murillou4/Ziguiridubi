@@ -1,3 +1,4 @@
+import type { CombatLoot, PlayerDamageFeedback } from '../domain/Combat.ts';
 import { DerivedStats, DropItem, GameState, NodeType, PlayerState, SavePayload } from '../domain/types.ts';
 import { droneEquipmentKey } from '../domain/Defense.ts';
 import { ASCENSION_REWARD, canAscend, getNextCycleSeed, retainedUpgrades } from '../domain/Ascension.ts';
@@ -164,18 +165,28 @@ export class GameApp {
       renderer.effectsRenderer.addFloatingText(data.x, data.y, data.text, data.color || '#fef3c7');
     });
 
+    eventBus.on<CombatLoot>('combat:loot', loot => renderer.effectsRenderer.addCombatLoot(loot));
+    eventBus.on<PlayerDamageFeedback>('combat:playerHit', feedback => renderer.effectsRenderer.addPlayerDamage(feedback));
+    eventBus.on<{ x: number; y: number }>('combat:playerHealed', ({ x, y }) => {
+      renderer.effectsRenderer.addHealingHearts(x, y);
+      this.services.ui.hudView.animateHealthRecovery();
+    });
     eventBus.on<{ x: number; y: number }>('combat:fainted', ({ x, y }) => renderer.camera.recenter(x, y));
 
     eventBus.on('game:hitstop', (data: { duration?: number }) => {
       this.clock.addHitStop(data?.duration || 0.032);
     });
 
-    eventBus.on('save:request', (data: { silent?: boolean }) => {
-      saveService.save(this.state, this.player, audio.settings, data?.silent ?? true);
+    eventBus.on('save:request', (data: { silent?: boolean; afterFrame?: boolean }) => {
+      if (data?.afterFrame) saveService.queueCheckpoint(this.state, this.player, audio.settings);
+      else saveService.save(this.state, this.player, audio.settings, data?.silent ?? true);
     });
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', () => renderer.resize());
+      window.addEventListener('pagehide', () => {
+        if (this.isPlaying) saveService.save(this.state, this.player, audio.settings, true);
+      });
       window.addEventListener('focus', () => {
         this.clock.syncRealTime(new Date(), false);
         audio.resumeIfNeeded?.();
@@ -199,7 +210,6 @@ export class GameApp {
             () => this.player,
             () => this.getStats()
           );
-          this.render();
         }
       });
     }
@@ -291,6 +301,7 @@ export class GameApp {
     if (payload.state.worldSeed !== undefined || this.state.worldSeed !== undefined) {
       worldSystem.initNodes(payload.state.worldSeed, payload.state.worldLayout);
     }
+    saveService.cancelQueuedCheckpoint();
     this.state = payload.state;
     this.player.x = payload.playerPos.x;
     this.player.y = payload.playerPos.y;
@@ -306,6 +317,7 @@ export class GameApp {
     this.player.swingTimer = 0;
     this.player.cooldownTimer = 0;
     this.player.invulnTimer = 0;
+    delete this.player.hurt;
     this.player.vx = 0;
     this.player.vy = 0;
     gatheringSystem.drops = [];
@@ -409,5 +421,6 @@ export class GameApp {
       this.combatSystem.enemies,
       this.stormSystem
     );
+    this.services.saveService.afterFrame();
   }
 }

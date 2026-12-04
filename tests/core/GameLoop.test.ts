@@ -143,7 +143,7 @@ describe('GameLoop background execution & timing', () => {
     loop.stop();
   });
 
-  it('reports animation FPS independently of fallback renders and time spent in a hidden tab', () => {
+  it('reports animation FPS without counting background ticks or time spent in a hidden tab', () => {
     const page = Object.assign(new EventTarget(), { hidden: false });
     vi.stubGlobal('document', page);
     let nextFrame: FrameRequestCallback;
@@ -175,7 +175,7 @@ describe('GameLoop background execution & timing', () => {
       loop.onBackgroundTick();
       frameAt(2000 + Math.round(frame * 1000 / 15));
     }
-    expect(onRender).toHaveBeenCalledTimes(30);
+    expect(onRender).toHaveBeenCalledTimes(15);
     expect(onFrameRate.mock.calls).toEqual([[null], [60], [15]]);
 
     frameAt(3500);
@@ -193,6 +193,68 @@ describe('GameLoop background execution & timing', () => {
       frameAt(13000 + Math.round(frame * 1000 / 15));
     }
     expect(onFrameRate.mock.calls).toEqual([[15]]);
+    loop.stop();
+  });
+});
+
+
+describe('GameLoop render ownership and catch-up', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('renders on animation frames only, even when the foreground timer is overdue', () => {
+    let now = 1000;
+    let frame: FrameRequestCallback;
+    const request = vi.fn((callback: FrameRequestCallback) => { frame = callback; return 1; });
+    const update = vi.fn();
+    const render = vi.fn();
+    vi.stubGlobal('performance', { now: () => now });
+    vi.stubGlobal('requestAnimationFrame', request);
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    const loop = new GameLoop(update, render);
+    loop.start();
+
+    now += 120;
+    loop.onBackgroundTick();
+    expect(update).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+    frame!(now);
+    expect(update).toHaveBeenCalledTimes(3);
+    expect(render).toHaveBeenCalledTimes(1);
+    loop.stop();
+  });
+
+  it('yields when catch-up work exceeds the frame budget and drains each substep once', () => {
+    let now = 1000;
+    let frame: FrameRequestCallback;
+    const rendered = vi.fn();
+    let onVisibilityChange: () => void;
+    const visibility = {
+      hidden: true,
+      addEventListener: (_name: string, callback: () => void) => { onVisibilityChange = callback; },
+      removeEventListener: vi.fn()
+    };
+    vi.stubGlobal('document', visibility);
+    vi.stubGlobal('performance', { now: () => now });
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1; });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const update = vi.fn((_dt: number, _catchingUp?: boolean) => { now += 2; });
+    const loop = new GameLoop(update, rendered);
+    loop.start();
+    now += 250;
+    loop.onBackgroundTick();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(rendered).not.toHaveBeenCalled();
+
+    visibility.hidden = false;
+    onVisibilityChange!();
+    frame!(now);
+    expect(update).toHaveBeenCalledTimes(4);
+    expect(rendered).toHaveBeenCalledTimes(1);
+    frame!(now);
+    expect(update).toHaveBeenCalledTimes(6);
+    expect(update.mock.calls.slice(0, -1)).toEqual(Array(5).fill([.05, true]));
+    expect(update).toHaveBeenLastCalledWith(expect.closeTo(.008, 4), false);
     loop.stop();
   });
 });

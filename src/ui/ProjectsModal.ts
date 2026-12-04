@@ -3,6 +3,7 @@ import { BLUEPRINTS_DEF, isBlueprintUnlocked } from '../config/buildings.ts';
 import { ASCENSION_KEEP_LIMIT, canAscend, getNextCycleSeed, PERMANENT_CHOICE_IDS } from '../domain/Ascension.ts';
 import { UPGRADES_DEF } from '../config/upgrades.ts';
 import { ENEMIES, ENEMY_KINDS } from '../config/combat.ts';
+import { RESOURCES } from '../config/resources.ts';
 import { ISLANDS_DEF } from '../config/world.ts';
 import { PHASES_INFO } from '../config/phases.ts';
 import { resourceIcon } from './resource-icon.ts';
@@ -201,14 +202,18 @@ export class ProjectsModal {
             ${ENEMY_KINDS.filter(kind => ENEMIES[kind].island === island.id).map(kind => {
               const enemy = ENEMIES[kind];
               const defeated = state.combat.defeats[kind] ?? 0;
+              const loot = Object.entries(enemy.loot)
+                .map(([id, count]) => count + '× ' + RESOURCES[id as ResourceId].name).join(', ');
               const notes = [
-                kind === 'golem' ? 'Mini-elite' : enemy.boss ? 'Chefe' : '',
+                kind === 'golem' ? 'Quebre os fragmentos após derrubar' : enemy.boss ? 'Chefe' : '',
+                kind === 'miniGolem' ? 'Convocado pelo Golem de Ardósia' : '',
                 enemy.night ? 'Só à noite' : '',
                 kind === 'gremlin' ? 'Perto de equipamentos' : '',
                 kind === 'stormSpark' ? 'Tempestades fortes' : '',
                 kind === 'raider' ? 'Invasões a partir da fase 7' : '',
                 enemy.after && !state.combat.defeats[enemy.after] ? `Derrote ${ENEMIES[enemy.after].name}` : '',
-                defeated ? `Derrotas ${defeated}` : ''
+                defeated ? `Derrotas ${defeated}` : '',
+                loot ? 'Drops: ' + loot : ''
               ].filter(Boolean);
               return `<li class="text-xs">${enemy.name}${notes.length ? ` <span class="ui-ink-muted">· ${notes.join(' · ')}</span>` : ''}</li>`;
             }).join('')}

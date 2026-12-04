@@ -9,6 +9,9 @@ import type { InputMode } from '../input/InputManager.ts';
 export class WorldInspectionCard {
   public activeInspectedZone: BlueprintConfig | null = null;
   private cardEl: HTMLElement | null = null;
+  private contentKey = '';
+  private screenWidth = 0;
+  private screenHeight = 0;
 
   init(): void {
     this.cardEl = document.getElementById('worldInspectionCard');
@@ -52,7 +55,28 @@ export class WorldInspectionCard {
       this.hide();
       return;
     }
+    if (screenWidth !== this.screenWidth || screenHeight !== this.screenHeight) {
+      this.screenWidth = screenWidth;
+      this.screenHeight = screenHeight;
+      const clampedX = Math.max(160, Math.min(screenWidth - 160, screenWidth / 2));
+      const clampedY = Math.max(108, Math.min(screenHeight - 180, 124));
+      this.cardEl.style.left = `${clampedX}px`;
+      this.cardEl.style.top = `${clampedY}px`;
+      this.cardEl.style.transform = 'translate(-50%, 0)';
+    }
+    if (this.cardEl.classList.contains('hidden')) this.cardEl.classList.remove('hidden');
+
     const tutorialDeposit = state.tutorialStep === 'deposit' && targetBp.id === 'sawmill';
+    const requiredBuild = targetBp.requiresBuild;
+    const blockedByBuild = requiredBuild && !state.builds[requiredBuild]?.built;
+    const costs = (Object.entries(targetBp.cost) as [ResourceId, number][]).map(([res, needed]) => ({
+      res, needed, paid: buildState.paid[res] || 0,
+      available: inventorySystem.getTotalResource(state, player, res)
+    }));
+    const contentKey = [targetBp.id, tutorialDeposit, blockedByBuild, inputMode,
+      ...costs.map(({ paid, available, needed }) => `${paid}/${Math.min(available, needed - paid)}`)].join(':');
+    if (contentKey === this.contentKey) return;
+    this.contentKey = contentKey;
     this.cardEl.toggleAttribute('data-tutorial-deposit', tutorialDeposit);
 
     const titleEl = document.getElementById('wicTitle');
@@ -69,13 +93,10 @@ export class WorldInspectionCard {
     }
 
     let canDepositAny = false;
-    const costsHtml = Object.entries(targetBp.cost).map(([resKey, needed]) => {
-      const res = resKey as ResourceId;
+    const costsHtml = costs.map(({ res, needed, paid, available: haveInBag }) => {
       const def = RESOURCES[res];
-      const paid = buildState.paid[res] || 0;
-      const missing = (needed || 0) - paid;
-      const haveInBag = inventorySystem.getTotalResource(state, player, res);
-      const satisfied = paid >= (needed || 0);
+      const missing = needed - paid;
+      const satisfied = paid >= needed;
       const readyToDeposit = !satisfied && haveInBag > 0;
       if (readyToDeposit) canDepositAny = true;
 
@@ -98,8 +119,6 @@ export class WorldInspectionCard {
     if (costsEl) costsEl.innerHTML = costsHtml;
 
     if (btnEl && btnTextEl) {
-      const requiredBuild = targetBp.requiresBuild;
-      const blockedByBuild = requiredBuild && !state.builds[requiredBuild]?.built;
       if (canDepositAny && !blockedByBuild) {
         btnEl.disabled = false;
         btnEl.className =
@@ -117,14 +136,5 @@ export class WorldInspectionCard {
           : 'Colete ou Venda Recursos para Construir';
       }
     }
-
-    // Card stays in a stable HUD area rather than floating over the world target.
-    const clampedX = Math.max(160, Math.min(screenWidth - 160, screenWidth / 2));
-    const clampedY = Math.max(108, Math.min(screenHeight - 180, 124));
-
-    this.cardEl.style.left = `${clampedX}px`;
-    this.cardEl.style.top = `${clampedY}px`;
-    this.cardEl.style.transform = 'translate(-50%, 0)';
-    this.cardEl.classList.remove('hidden');
   }
 }

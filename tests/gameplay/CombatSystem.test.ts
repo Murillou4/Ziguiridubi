@@ -88,10 +88,10 @@ it('mantém a perseguição durante o impacto e durante a recuperação do ataqu
   state.combat.defeats.golem = 1;
   combat.update(state, player, .05, false, false);
   const guardian = combat.enemies.find(enemy => enemy.kind === 'dockGuardian')!;
-  Object.assign(player, { x: guardian.x + 180, y: guardian.y, facing: Math.PI });
+  Object.assign(player, { x: guardian.x + 198, y: guardian.y, facing: Math.PI });
   combat.update(state, player, .016, false, false);
   const beforeImpact = guardian.x;
-  expect(combat.swing(state, player, 150, 1.3, guardian)).toBe(true);
+  expect(combat.swing(state, player, 165, 1.3, guardian)).toBe(true);
   expect(guardian.x).toBe(beforeImpact);
   combat.update(state, player, .016, false, false);
   expect(guardian.hit).toBeGreaterThan(0);
@@ -247,6 +247,8 @@ it('alterna a garra e o bote do Gremlin e permite sair de lado sem gastar dash',
   Object.assign(gremlin, { x: -205, y: 90, home: { x: -205, y: 90 } });
   Object.assign(player, { x: -178, y: 90, facing: Math.PI });
   combat.swing(state, player, 66, 1.3, gremlin);
+  combat.swing(state, player, 66, 1.3, gremlin);
+  expect(gremlin.health).toBe(18);
   expect(gremlin.state).not.toBe('flee');
   combat.update(state, player, .05, false, false);
   expect(gremlin.attack?.area.shape.kind).toBe('arc');
@@ -300,13 +302,13 @@ it('encadeia a carga e a martelada do Guardião na segunda fase com um novo avis
   for (let i = 0; i < 10 && guardian.state === 'charge'; i++) combat.update(state, player, .05, false, false);
   expect(state.combat.health).toBe(100);
   expect(guardian.attack?.area.shape.kind).toBe('circle');
-  expect(guardian.timer).toBeGreaterThan(.60);
+  expect(guardian.timer).toBeGreaterThanOrEqual(.55);
   combat.update(state, player, guardian.timer, false, false);
   expect(state.combat.health).toBe(73);
-  expect(guardian.timer).toBeGreaterThan(.85);
+  expect(guardian.timer).toBeGreaterThanOrEqual(.80);
 });
 
-it('libera o anel da Matriarca a meia vida e poupa o centro', () => {
+it('poupa o centro do anel da Matriarca e avisa separadamente sobre o corte seguinte', () => {
   const { state, player, combat } = setup();
   state.builds.westBridge.built = true;
   state.combat.defeats.dockGuardian = 1;
@@ -319,4 +321,322 @@ it('libera o anel da Matriarca a meia vida e poupa o centro', () => {
   expect(matriarch.attack?.area.shape.kind).toBe('ring');
   combat.update(state, player, matriarch.timer, false, false);
   expect(state.combat.health).toBe(100);
+  expect(matriarch.attack?.area.shape.kind).toBe('arc');
+  expect(matriarch.timer).toBeGreaterThanOrEqual(.55);
+  Object.assign(player, { x: matriarch.x - 40, y: matriarch.y });
+  combat.update(state, player, matriarch.timer, false, false);
+  expect(matriarch.timer).toBeGreaterThanOrEqual(.65);
+  expect(state.combat.health).toBe(100);
+});
+
+
+it('pressiona o jogador na ponta do alcance da ferramenta sem mudar o ritmo da Coruja', () => {
+  const { state, player, combat } = setup();
+  state.builds.eastBridge.built = true;
+  combat.update(state, player, .05, false, false);
+  const golem = combat.enemies.find(enemy => enemy.kind === 'golem')!;
+  Object.assign(player, { x: golem.x + 102, y: golem.y, facing: Math.PI });
+  expect(combat.swing(state, player, 78, 1.5, golem)).toBe(true);
+  combat.update(state, player, .05, false, false);
+  expect(golem.attack?.area.shape.kind).toBe('line');
+  combat.update(state, player, golem.timer, false, false);
+  for (let i = 0; i < 10 && golem.state === 'charge'; i++) combat.update(state, player, .05, false, false);
+  expect(state.combat.health).toBeLessThan(100);
+
+  expect(ENEMY_DUELS.owl.speed).toBe(205);
+  expect(ENEMY_DUELS.owl.attacks).toMatchObject([
+    { shape: { kind: 'arc', radius: 75 }, windup: .54, recovery: .56 },
+    { shape: { kind: 'line', length: 139, halfWidth: 18 }, windup: .53, recovery: .60 }
+  ]);
+});
+
+it('emenda o corte da Mariposa quando o jogador só escapa lateralmente do mergulho', () => {
+  const { state, player, combat } = setup();
+  state.builds.westBridge.built = true;
+  combat.update(state, player, .05, false, false);
+  const moth = combat.enemies.find(enemy => enemy.kind === 'moth')!;
+  Object.assign(player, { x: moth.x + 91, y: moth.y });
+  combat.update(state, player, .05, false, false);
+  expect(moth.attack?.area.shape.kind).toBe('line');
+  player.y += 28;
+  combat.update(state, player, moth.timer, false, false);
+  for (let i = 0; i < 10 && moth.state === 'charge'; i++) combat.update(state, player, .05, false, false);
+  expect(state.combat.health).toBe(100);
+  expect(moth.attack?.area.shape.kind).toBe('arc');
+  expect(moth.timer).toBeGreaterThanOrEqual(.45);
+  combat.update(state, player, moth.timer, false, false);
+  expect(state.combat.health).toBeLessThan(100);
+});
+
+it('só cura o jogador após três segundos interativos e salva os pulsos ao sair ou completar a vida', () => {
+  const { state, player, combat, events, saves } = setup();
+  const updates: number[] = [];
+  let checkpoints = 0;
+  events.on('combat:playerHealed', () => updates.push(state.combat.health));
+  events.on('save:request', () => checkpoints++);
+  Object.assign(player, WAREHOUSE_POSITION);
+  state.research.fieldMedicine = true;
+  state.combat.health = 112;
+  combat.update(state, player, 2.95, false, false);
+  combat.update(state, player, 20, false, false, false);
+  expect(updates).toEqual([]);
+  combat.update(state, player, .05, false, false);
+  combat.update(state, player, 1, false, false);
+  expect(updates).toEqual([117, 122]);
+  player.x += 94;
+  combat.update(state, player, .05, false, false);
+  expect(checkpoints).toBe(1);
+  Object.assign(player, WAREHOUSE_POSITION);
+  combat.update(state, player, 2.95, false, false);
+  expect(state.combat.health).toBe(122);
+  combat.update(state, player, 1.05, false, false);
+  expect(updates).toEqual([117, 122, 127, 130]);
+  expect(checkpoints).toBe(2);
+  combat.update(state, player, 5, false, false);
+  expect(updates).toHaveLength(4);
+  const restored = saves.importFromJsonString(JSON.stringify(saves.buildSavePayload(state, player, createDefaultAudioSettings())));
+  expect(restored.state.combat.health).toBe(130);
+});
+
+it('aguarda o inimigo chegar à origem e preserva o dano se o jogador voltar antes da cura', () => {
+  const { state, player, combat } = setup();
+  state.builds.eastBridge.built = true;
+  combat.update(state, player, .05, false, false);
+  const golem = combat.enemies.find(enemy => enemy.kind === 'golem')!;
+  golem.x += 55;
+  Object.assign(player, { x: golem.x + 38, y: golem.y, facing: Math.PI });
+  expect(combat.swing(state, player, 78, 1.5, golem)).toBe(true);
+  const remaining = ENEMIES.golem.health - 18;
+  Object.assign(player, WAREHOUSE_POSITION);
+  combat.update(state, player, .05, false, false);
+  expect(golem.state).toBe('reset');
+  expect(golem.disengagedFor).toBe(0);
+  for (let step = 0; step < 30 && Math.abs(golem.x - golem.home.x) >= 1; step++) {
+    combat.update(state, player, .05, false, false);
+  }
+  expect(Math.abs(golem.x - golem.home.x)).toBeLessThan(1);
+  combat.update(state, player, 4.95, false, false);
+  expect(golem.health).toBe(remaining);
+  Object.assign(player, { x: golem.x + 31, y: golem.y });
+  combat.update(state, player, .05, false, false);
+  expect(golem.attack?.area.shape.kind).toBe('circle');
+  expect(golem.health).toBe(remaining);
+  Object.assign(player, WAREHOUSE_POSITION);
+  combat.update(state, player, 5, false, false);
+  expect(golem.health).toBe(ENEMIES.golem.health);
+  expect(golem.attack).toBeUndefined();
+});
+
+it('reinicia os participantes e encerra uma carga letal sem ressuscitar inimigos derrotados', () => {
+  const { state, player, combat, events } = setup();
+  state.builds.northBridge.built = true;
+  state.combat.defeats.golem = 1;
+  combat.update(state, player, .05, false, false);
+  state.cycle = 4;
+  expect(combat.spawnStormSpark(state, { x: -200, y: 80 }, 'furnace', 'raider')).toBe(true);
+  const raider = combat.enemies.find(enemy => enemy.kind === 'raider')!;
+  Object.assign(player, { x: raider.x - 30, y: raider.y, facing: 0 });
+  combat.swing(state, player, 78, 1.5, raider);
+  expect(raider.health).toBeLessThan(raider.maxHealth!);
+  const crow = combat.enemies.find(enemy => enemy.kind === 'crow')!;
+  for (let i = 0; i < 2; i++) {
+    Object.assign(player, { x: crow.x - 30, y: crow.y, facing: 0 });
+    combat.swing(state, player, 78, 1.5, crow);
+  }
+  const guardian = combat.enemies.find(enemy => enemy.kind === 'dockGuardian')!;
+  guardian.health = 80;
+  Object.assign(player, { x: guardian.x + 105, y: guardian.y, facing: Math.PI });
+  state.combat.health = 7;
+  const hits: { lost: number; fainted: boolean }[] = [];
+  events.on('combat:playerHit', hit => hits.push(hit));
+  combat.update(state, player, .05, false, false);
+  expect(guardian.attack?.area.shape.kind).toBe('line');
+  combat.update(state, player, guardian.timer, false, false);
+  for (let i = 0; i < 10 && guardian.state === 'charge'; i++) combat.update(state, player, .05, false, false);
+  expect(hits).toMatchObject([{ lost: 7, fainted: true }]);
+  expect(guardian.health).toBe(ENEMIES.dockGuardian.health);
+  expect(guardian.attack).toBeUndefined();
+  expect(guardian.lastAttack).toBeUndefined();
+  expect(raider.health).toBe(raider.maxHealth);
+  expect(combat.enemies).not.toContain(crow);
+  expect(state.combat.health).toBe(100);
+});
+
+it('restaura a vida de uma ameaça de evento sem interromper a sabotagem', () => {
+  const { state, player, combat } = setup();
+  state.builds.furnace.built = true;
+  state.cycle = 3;
+  const furnace = combat.getEquipment(state).find(target => 'machineId' in target && target.machineId === 'furnace')!;
+  expect(combat.spawnStormSpark(state, { x: furnace.x - 22, y: furnace.y }, 'furnace', 'raider')).toBe(true);
+  const raider = combat.enemies[0];
+  Object.assign(player, { x: raider.x - 21, y: raider.y, facing: 0 });
+  combat.swing(state, player, 78, 1.5, raider);
+  Object.assign(player, WAREHOUSE_POSITION);
+  for (let i = 0; i < 99; i++) combat.update(state, player, .05, false, false);
+  expect(state.machines.furnace.disabledFor).toBe(7);
+  expect(raider.health).toBeLessThan(raider.maxHealth!);
+  const sabotageCooldown = raider.sabotageCooldown!;
+  combat.update(state, player, .05, false, false);
+  expect(raider.health).toBe(raider.maxHealth);
+  expect(raider.sabotageCooldown).toBeCloseTo(sabotageCooldown - .05);
+});
+
+it('convoca dois mini-golens e só entrega o saque e o progresso ao quebrar as quatro pedras', () => {
+  const { state, player, combat, gathering } = setup();
+  state.builds.eastBridge.built = state.builds.northBridge.built = true;
+  combat.update(state, player, .05, false, false);
+  const golem = combat.enemies.find(enemy => enemy.kind === 'golem')!;
+  Object.assign(player, { x: golem.x - 20, y: golem.y, facing: 0 });
+  const minis = () => combat.enemies.filter(enemy => enemy.kind === 'miniGolem');
+  for (let i = 0; i < 3; i++) combat.swing(state, player, 78, 1.5, golem);
+  expect(minis()).toHaveLength(2);
+  combat.swing(state, player, 78, 1.5, golem);
+  expect(minis()).toHaveLength(2);
+  for (let i = 0; i < 2; i++) combat.swing(state, player, 78, 1.5, golem);
+  expect(minis()).toHaveLength(0);
+  expect(golem.rubble?.fragments).toHaveLength(4);
+  expect(gathering.drops).toHaveLength(0);
+  combat.update(state, player, .05, false, false);
+  expect(combat.enemies.some(enemy => enemy.kind === 'dockGuardian')).toBe(false);
+  for (const [index, stone] of golem.rubble!.fragments.entries()) {
+    Object.assign(player, { x: stone.x, y: stone.y, facing: 0 });
+    expect(combat.pickAt(stone.x, stone.y - 4)).toBe(stone);
+    expect(combat.swing(state, player, 78, 1.5)).toBe(true);
+    expect(golem.rubble!.fragments.filter(fragment => fragment.broken)).toHaveLength(index + 1);
+  }
+  expect(state.combat.defeats.golem).toBe(1);
+  expect(combat.enemies).not.toContain(golem);
+  expect(gathering.drops.map(item => item.resource).sort()).toEqual([
+    ...Array(6).fill('ironOre'), ...Array(3).fill('stone'), 'ironIngot'
+  ].sort());
+  combat.update(state, player, .05, false, false);
+  expect(combat.enemies.some(enemy => enemy.kind === 'dockGuardian')).toBe(true);
+});
+
+it('remonta o Golem se sobrarem fragmentos, sem contar derrota e sem liberar saque', () => {
+  const { state, player, combat, gathering } = setup();
+  state.builds.eastBridge.built = true;
+  combat.update(state, player, .05, false, false);
+  const golem = combat.enemies.find(enemy => enemy.kind === 'golem')!;
+  Object.assign(player, { x: golem.x - 20, y: golem.y, facing: 0 });
+  for (let i = 0; i < 6; i++) combat.swing(state, player, 78, 1.5, golem);
+  const stone = golem.rubble!.fragments[0];
+  Object.assign(player, stone);
+  combat.swing(state, player, 78, 1.5, stone);
+  combat.update(state, player, 6.95, false, false);
+  expect(golem.rubble?.rebuilding).toBe(false);
+  combat.update(state, player, .05, false, false);
+  expect(golem.rubble?.rebuilding).toBe(true);
+  expect(combat.swing(state, player, 78, 1.5)).toBe(false);
+  combat.update(state, player, 1.6, false, false);
+  expect(golem.rubble).toBeUndefined();
+  expect(golem.health).toBe(ENEMIES.golem.health);
+  expect(golem.summonedMinis).toBeUndefined();
+  expect(state.combat.defeats.golem).toBeUndefined();
+  expect(gathering.drops).toHaveLength(0);
+});
+
+it.each([[200, [0.85, 0.67]], [90, [0.85, 0.67, 0.60]]] as const)(
+  'fixa os alvos da salva do Guardião com %i PV e pune quem para após sair do primeiro alvo',
+  (health, windups) => {
+    const { state, player, combat } = setup();
+    state.builds.northBridge.built = true;
+    state.combat.defeats.golem = 1;
+    combat.update(state, player, .05, false, false);
+    const guardian = combat.enemies.find(enemy => enemy.kind === 'dockGuardian')!;
+    guardian.health = health;
+    const startSalvo = () => {
+      guardian.timer = 0;
+      guardian.lastAttack = ENEMY_DUELS.dockGuardian.attacks[1];
+      Object.assign(player, { x: guardian.x + 95, y: guardian.y });
+      combat.update(state, player, .05, false, false);
+    };
+    startSalvo();
+    for (const [index, windup] of windups.entries()) {
+      const pinned = { x: player.x, y: player.y };
+      expect(guardian.attack?.definition).toMatchObject({ aerialImpact: true, windup });
+      expect(guardian.attack?.area.origin).toEqual(pinned);
+      expect(guardian.attack?.area.shape).toEqual({ kind: 'circle', radius: 54 });
+      if (index === 0) player.y += 59;
+      combat.update(state, player, .05, false, false);
+      expect(guardian.attack?.area.origin).toEqual(pinned);
+      combat.update(state, player, guardian.timer, false, false);
+      expect(state.combat.health).toBe(index === 0 ? 100 : 76);
+    }
+    expect(guardian.attack).toBeUndefined();
+    expect(guardian.timer).toBeCloseTo(.85);
+
+    startSalvo();
+    Object.assign(player, WAREHOUSE_POSITION);
+    combat.update(state, player, .05, false, false);
+    expect(guardian.attack).toBeUndefined();
+  }
+);
+
+it('resume somente os recursos derrubados e conta as quantidades com a mochila cheia', () => {
+  const { state, player, combat, gathering, events } = setup();
+  const loot: unknown[] = [];
+  events.on('combat:loot', notice => loot.push(notice));
+  player.backpack = Array(10).fill('wood');
+  expect(combat.spawnStormSpark(state, { x: -210, y: 85 }, 'furnace')).toBe(true);
+  const automated = combat.enemies[0];
+  combat.attackThreat(state, automated, player, 100);
+  expect(loot).toHaveLength(0);
+  expect(gathering.drops).toHaveLength(0);
+
+  const { x, y } = automated;
+  expect(combat.spawnStormSpark(state, { x, y }, 'furnace')).toBe(true);
+  const target = combat.enemies[0];
+  Object.assign(player, { x: target.x - 14, y: target.y, facing: 0 });
+  combat.swing(state, player, 78, 1.5, target);
+  combat.swing(state, player, 78, 1.5, target);
+  expect(player.backpack).toHaveLength(10);
+  expect(loot).toEqual([{ x, y, name: ENEMIES.stormSpark.name, items: [{ resource: 'stone', count: 2 }] }]);
+  expect(gathering.drops.map(item => item.resource)).toEqual(['stone', 'stone']);
+});
+
+it('sustenta a perseguição bem além do antigo limite sem recuperar a vida no meio da luta', () => {
+  const { state, player, combat } = setup();
+  state.builds.eastBridge.built = true;
+  combat.update(state, player, .05, false, false);
+  const golem = combat.enemies.find(enemy => enemy.kind === 'golem')!;
+  Object.assign(player, { x: golem.x + 80, y: golem.y, facing: Math.PI, invulnTimer: 20 });
+  combat.swing(state, player, 78, 1.5, golem);
+  combat.update(state, player, .05, false, false);
+  expect(golem.target?.player).toBe(true);
+  player.x = golem.home.x + 455;
+  for (let frame = 0; frame < 80; frame++) combat.update(state, player, .05, false, false);
+  expect(golem.x - golem.home.x).toBeGreaterThan(300);
+  expect(golem.target?.player).toBe(true);
+  expect(golem.health).toBe(ENEMIES.golem.health - 18);
+
+  Object.assign(player, WAREHOUSE_POSITION);
+  combat.update(state, player, .05, false, false);
+  expect(golem.state).toBe('reset');
+  expect(golem.target).toBeUndefined();
+});
+
+it('atravessa a ponte em perseguição e volta usando terreno caminhável', () => {
+  const { state, player, world, combat } = setup();
+  state.builds.eastBridge.built = true;
+  combat.update(state, player, .05, false, false);
+  const golem = combat.enemies.find(enemy => enemy.kind === 'golem')!;
+  Object.assign(player, { x: golem.x - 55, y: golem.y, invulnTimer: 30 });
+  combat.update(state, player, .05, false, false);
+  expect(golem.target?.player).toBe(true);
+  Object.assign(player, { x: 485, y: 25 });
+  for (let frame = 0; frame < 155 && golem.x > 550; frame++) {
+    combat.update(state, player, .05, false, false);
+    expect(world.isPointWalkable(state, golem.x, golem.y)).toBe(true);
+  }
+  expect(golem.x).toBeLessThanOrEqual(550);
+  Object.assign(player, { x: 415, y: 115 });
+  for (let frame = 0; frame < 100 && golem.x > 480; frame++) combat.update(state, player, .05, false, false);
+  expect(golem.x).toBeLessThanOrEqual(480);
+  Object.assign(player, WAREHOUSE_POSITION);
+  for (let frame = 0; frame < 250 && Math.abs(golem.home.x - golem.x) > 1; frame++) {
+    combat.update(state, player, .05, false, false);
+    expect(world.isPointWalkable(state, golem.x, golem.y)).toBe(true);
+  }
+  expect(Math.hypot(golem.home.x - golem.x, golem.home.y - golem.y)).toBeLessThanOrEqual(1);
 });

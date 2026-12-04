@@ -301,6 +301,7 @@ export interface PlayerState {
   dashDirX: number;
   dashDirY: number;
   invulnTimer: number;
+  hurt?: { remaining: number; angle: number };
   backpack: ResourceId[];
   appearance?: PlayerAppearance;
   moveTarget: { x: number; y: number; range?: number; autoHitNode?: ResourceNode } | null;

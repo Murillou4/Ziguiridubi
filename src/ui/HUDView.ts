@@ -82,6 +82,21 @@ export class HUDView {
   update(state: GameState, player: PlayerState, stats: DerivedStats): void {
     this.updateResourceBar(state, player);
     this.updateBackpackAndDash(player, stats);
+    this.updateHealth(state);
+    this.updateAirshipFlightBanner(state);
+    this.updateObjectiveCard(state);
+
+    const droneSwitch = document.getElementById('btnDroneFarms');
+    if (!droneSwitch) return;
+    const enabled = !state.droneFarmsPaused;
+    droneSwitch.hidden = !DRONE_KINDS.some(kind => state.upgrades[DRONE_MODELS[kind].upgrade] > 0);
+    if (droneSwitch.getAttribute('aria-checked') === String(enabled)) return;
+    droneSwitch.setAttribute('aria-checked', String(enabled));
+    const status = document.getElementById('droneFarmsStatus');
+    if (status) status.textContent = enabled ? 'Ativas' : 'Pausadas';
+  }
+
+  updateHealth(state: GameState): void {
     const health = document.getElementById('hudHealth');
     const maximum = maxHealth(state);
     const life = `${state.combat.health}/${maximum}`;
@@ -97,23 +112,24 @@ export class HUDView {
         fill?.animate([{ filter: 'brightness(1.55)' }, { filter: 'brightness(1)' }], { duration: 360, id: 'health-hit' });
       }
     }
-    this.updateAirshipFlightBanner(state);
-    this.updateObjectiveCard(state);
+  }
 
-    const droneSwitch = document.getElementById('btnDroneFarms');
-    if (!droneSwitch) return;
-    const enabled = !state.droneFarmsPaused;
-    droneSwitch.hidden = !DRONE_KINDS.some(kind => state.upgrades[DRONE_MODELS[kind].upgrade] > 0);
-    if (droneSwitch.getAttribute('aria-checked') === String(enabled)) return;
-    droneSwitch.setAttribute('aria-checked', String(enabled));
-    const status = document.getElementById('droneFarmsStatus');
-    if (status) status.textContent = enabled ? 'Ativas' : 'Pausadas';
+  animateHealthRecovery(): void {
+    const fill = document.getElementById('hudHealthFill');
+    if (!fill) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    fill.getAnimations().filter(animation => animation.id === 'health-hit' || animation.id === 'health-heal')
+      .forEach(animation => animation.cancel());
+    fill.animate([
+      { backgroundColor: '#ffc6d4', boxShadow: reducedMotion ? 'none' : 'inset 0 0 5px #fff3e8' },
+      { backgroundColor: '#dea288', boxShadow: 'none' }
+    ], { duration: 650, id: 'health-heal', easing: reducedMotion ? 'steps(1, end)' : 'ease-out' });
   }
 
   updateStorm(state: GameState, event: StormDefenseSystem['event']): void {
     const panel = document.getElementById('stormNotice');
     if (!panel) return;
-    panel.hidden = !event;
+    if (panel.hidden === Boolean(event)) panel.hidden = !event;
     if (!event) return;
 
     const stage = panel.querySelector<HTMLElement>('[data-storm-title]')!;
@@ -130,8 +146,9 @@ export class HUDView {
     if (stage.textContent !== text) stage.textContent = text;
     if (details.textContent !== hint) details.textContent = hint;
     if (clock.textContent !== time) clock.textContent = time;
-    panel.dataset.stage = event.mode;
-    panel.dataset.protected = String(Boolean(state.builds.lightningRod?.built));
+    if (panel.dataset.stage !== event.mode) panel.dataset.stage = event.mode;
+    const protectedByRod = String(Boolean(state.builds.lightningRod?.built));
+    if (panel.dataset.protected !== protectedByRod) panel.dataset.protected = protectedByRod;
   }
 
   updateTutorial(cue: TutorialCue | null, mode: InputMode): void {
