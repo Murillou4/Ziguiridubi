@@ -37,6 +37,7 @@ export class GameApp {
   public readonly simulation: GameSimulationController;
   public readonly interactions: PlayerInteractionController;
   private readonly tutorial: TutorialController;
+  private resumedSinceRender = false;
 
   constructor(services: GameAppServices) {
     this.services = services;
@@ -193,13 +194,13 @@ export class GameApp {
           if (this.isPlaying) saveService.save(this.state, this.player, audio.settings);
         } else {
           this.clock.syncRealTime(new Date(), true);
+          this.resumedSinceRender = true;
           audio.resumeIfNeeded?.();
           this.services.ui?.refreshAll?.(
             () => this.state,
             () => this.player,
             () => this.getStats()
           );
-          this.render();
         }
       });
     }
@@ -390,6 +391,9 @@ export class GameApp {
     const { renderer, worldSystem, buildingSystem, droneSystem, gatheringSystem, ui, input } = this.services;
     const stats = this.getStats();
     const tutorialCue = this.getTutorialCue(stats);
+    // O primeiro quadro visível atualiza a fauna mesmo se a simulação já sincronizou o relógio.
+    const atmosphere = this.resumedSinceRender ? { ...this.clock.realTime, jumped: true } : this.clock.realTime;
+    this.resumedSinceRender = false;
     ui.hudView.updateTutorial(tutorialCue, input.mode);
     ui.hudView.updateStorm?.(this.state, this.isPlaying ? this.stormSystem.event : null);
     renderer.render(
@@ -403,7 +407,7 @@ export class GameApp {
       this.clock.worldTime,
       ui.activeModal,
       this.isPlaying,
-      this.clock.realTime,
+      atmosphere,
       Boolean(ui.inspectionCard.activeInspectedZone),
       tutorialCue,
       this.combatSystem.enemies,

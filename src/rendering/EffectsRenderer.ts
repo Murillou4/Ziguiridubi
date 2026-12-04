@@ -5,6 +5,7 @@ import { BLUEPRINTS_DEF, WAREHOUSE_POSITION } from '../config/buildings.ts';
 import { getEndgameGuidePoint } from '../domain/Endgame.ts';
 import { WAREHOUSE_DOOR_OFFSET_Y } from './world-props.ts';
 import { PLAZA_BUILDING_BASE_OFFSET } from '../gameplay/world-collision.ts';
+import { intersectsView } from './view-bounds.ts';
 
 export interface Particle {
   x: number;
@@ -125,8 +126,16 @@ export class EffectsRenderer {
     this.warehouseDoor += (doorTarget - this.warehouseDoor) * (1 - Math.exp(-dt * 15));
   }
 
-  renderWarehouseTransfers(ctx: CanvasRenderingContext2D): void {
+  renderWarehouseTransfers(ctx: CanvasRenderingContext2D, view: ViewRect): void {
     for (const transfer of this.warehouseTransfers) {
+      // A curva e o rastro ficam entre os extremos, acima da linha pelo arco.
+      if (!intersectsView(
+        view,
+        Math.min(transfer.x, WAREHOUSE_POSITION.x) - 26,
+        Math.min(transfer.y, WAREHOUSE_DOOR_Y) - transfer.arcHeight - 26,
+        Math.max(transfer.x, WAREHOUSE_POSITION.x) + 26,
+        Math.max(transfer.y, WAREHOUSE_DOOR_Y) + 26
+      )) continue;
       const progress = transfer.age / transfer.duration;
       const travel = (t: number) => {
         const eased = t * t * (3 - 2 * t);
@@ -214,8 +223,10 @@ export class EffectsRenderer {
     ctx.restore();
   }
 
-  renderParticles(ctx: CanvasRenderingContext2D): void {
-    this.particles.forEach(p => {
+  renderParticles(ctx: CanvasRenderingContext2D, view: ViewRect): void {
+    for (const p of this.particles) {
+      const margin = p.size + 2;
+      if (!intersectsView(view, p.x - margin, p.y - margin, p.x + margin, p.y + margin)) continue;
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
@@ -223,11 +234,12 @@ export class EffectsRenderer {
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-    });
+    }
   }
 
-  renderFloatingTexts(ctx: CanvasRenderingContext2D): void {
-    this.floatingTexts.forEach(ft => {
+  renderFloatingTexts(ctx: CanvasRenderingContext2D, view: ViewRect): void {
+    for (const ft of this.floatingTexts) {
+      if (ft.y - 24 > view.y1 || ft.y + 12 < view.y0) continue;
       ctx.save();
       ctx.globalAlpha = Math.min(1, ft.life * 1.4);
       ctx.font = '700 13px "Source Sans 3", system-ui, sans-serif';
@@ -237,7 +249,7 @@ export class EffectsRenderer {
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, ft.x, ft.y);
       ctx.restore();
-    });
+    }
   }
 
   renderProjectTrackerArrow(

@@ -112,10 +112,11 @@ export class GameSimulationController {
     }
 
     // 7. Cartão contextual de inspeção.
-    if (!isCatchingUp) {
-      const nearbyBlueprint = c.buildingSystem.getNearbyBlueprint(player.x, player.y, state);
-      const selectedBlueprint = c.ui.inspectionCard.activeInspectedZone;
-      const targetBlueprint = selectedBlueprint?.id === nearbyBlueprint?.id ? selectedBlueprint : null;
+    const selectedBlueprint = c.ui.inspectionCard.activeInspectedZone;
+    if (!isCatchingUp && selectedBlueprint) {
+      const targetBlueprint = !c.isModalOpen() &&
+        c.buildingSystem.getNearbyBlueprint(player.x, player.y, state)?.id === selectedBlueprint.id
+        ? selectedBlueprint : null;
 
       c.ui.inspectionCard.update(
         targetBlueprint,
@@ -123,10 +124,8 @@ export class GameSimulationController {
         player,
         c.buildingSystem,
         c.inventorySystem,
-        c.renderer.camera,
         c.renderer.width,
         c.renderer.height,
-        c.isModalOpen(),
         c.input.mode
       );
     }

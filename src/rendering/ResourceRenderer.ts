@@ -3,7 +3,7 @@ import { buildRock, drawRock } from './world-rocks.ts';
 import { drawBigTree, drawSmallTree } from './world-trees.ts';
 import { drawEtherDeposit } from './world-ether.ts';
 import { DerivedStats, GameState, IslandDef, ResourceNode } from '../domain/types.ts';
-import { PLAYER_FEET_OFFSET, resourceGroundOffset } from '../gameplay/world-collision.ts';
+import { resourceGroundOffset } from '../gameplay/world-collision.ts';
 import type { ViewRect } from './world-terrain.ts';
 
 function drawSpentNode(ctx: CanvasRenderingContext2D, node: ResourceNode, ground: number): void {
@@ -51,29 +51,45 @@ function drawSpentNode(ctx: CanvasRenderingContext2D, node: ResourceNode, ground
 
 export class ResourceRenderer {
   private readonly rocks = new WeakMap<ResourceNode, ReturnType<typeof buildRock>>();
+  private readonly backgroundNodes: ResourceNode[] = [];
+  private readonly foregroundNodes: ResourceNode[] = [];
+  private readonly lockedIslands = new Set<string>();
+
+  prepareVisibleNodes(
+    nodes: readonly ResourceNode[],
+    islands: readonly IslandDef[],
+    state: GameState,
+    playerDepth: number,
+    view: ViewRect
+  ): void {
+    this.backgroundNodes.length = 0;
+    this.foregroundNodes.length = 0;
+    this.lockedIslands.clear();
+    for (const island of islands) {
+      if (!island.unlocked(state)) this.lockedIslands.add(island.id);
+    }
+    for (const node of nodes) {
+      if (node.x + 75 < view.x0 || node.x - 75 > view.x1 || node.y + 45 < view.y0 || node.y - 140 > view.y1) continue;
+      if (this.lockedIslands.has(node.islandId)) continue;
+      const list = node.y + resourceGroundOffset(node) > playerDepth ? this.foregroundNodes : this.backgroundNodes;
+      list.push(node);
+    }
+  }
 
   renderNodes(
     ctx: CanvasRenderingContext2D,
-    nodes: ResourceNode[],
-    islands: IslandDef[],
-    state: GameState,
     stats: DerivedStats,
     worldTime: number,
     player: { x: number; y: number },
     foreground: boolean,
-    view: ViewRect,
     reducedMotion: boolean
   ): void {
-    const playerDepth = player.y + PLAYER_FEET_OFFSET;
-    nodes.forEach(n => {
+    const nodes = foreground ? this.foregroundNodes : this.backgroundNodes;
+    for (const n of nodes) {
       const ground = resourceGroundOffset(n);
-      if ((n.y + ground > playerDepth) !== foreground) return;
-      if (n.x + 75 < view.x0 || n.x - 75 > view.x1 || n.y + 45 < view.y0 || n.y - 140 > view.y1) return;
-      const isl = islands.find(i => i.id === n.islandId);
-      if (isl && !isl.unlocked(state)) return;
       if (n.depleted) {
         drawSpentNode(ctx, n, ground);
-        return;
+        continue;
       }
 
       ctx.save();
@@ -151,6 +167,6 @@ export class ResourceRenderer {
       }
 
       ctx.restore();
-    });
+    }
   }
 }

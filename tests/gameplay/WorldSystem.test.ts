@@ -227,34 +227,44 @@ describe('WorldSystem cloud updates', () => {
     expect(wrappedSignature).not.toBe(initialSignature);
   });
 
-  it('draws each cloud puff as an independent closed subpath without connecting lines', () => {
+  it('draws each cloud puff as an independent closed subpath and reuses the layer paths', () => {
     const geom = createRandomCloudGeometry(() => 0.2);
     expect(geom.puffs.length).toBeGreaterThanOrEqual(3);
 
-    const ops: string[] = [];
+    class CloudPath {
+      readonly ops: string[] = [];
+      moveTo() { this.ops.push('moveTo'); }
+      ellipse() { this.ops.push('ellipse'); }
+      closePath() { this.ops.push('closePath'); }
+    }
+
+    const fill = vi.fn<(path: CloudPath) => void>();
     const ctx = {
       globalAlpha: 1,
       fillStyle: '',
-      save: vi.fn(() => ops.push('save')),
-      restore: vi.fn(() => ops.push('restore')),
+      save: vi.fn(),
+      restore: vi.fn(),
       translate: vi.fn(),
       scale: vi.fn(),
-      beginPath: vi.fn(() => ops.push('beginPath')),
-      moveTo: vi.fn(() => ops.push('moveTo')),
-      ellipse: vi.fn(() => ops.push('ellipse')),
-      closePath: vi.fn(() => ops.push('closePath')),
-      fill: vi.fn(() => ops.push('fill'))
+      fill
     } as unknown as CanvasRenderingContext2D;
 
-    const renderer = new WorldRenderer();
-    renderer.renderClouds(ctx, [{ x: 0, y: 0, scale: 1, speed: 10, alpha: 0.3, puffs: geom.puffs }]);
+    vi.stubGlobal('Path2D', CloudPath);
+    try {
+      const renderer = new WorldRenderer();
+      const cloud = { x: 0, y: 0, scale: 1, speed: 10, alpha: 0.3, puffs: geom.puffs };
+      renderer.renderClouds(ctx, [cloud]);
+      renderer.renderClouds(ctx, [cloud], 1);
 
-    for (let i = 0; i < ops.length; i++) {
-      if (ops[i] === 'ellipse') {
-        expect(ops[i - 1]).toBe('moveTo');
-        expect(ops[i + 1]).toBe('closePath');
+      const expected = geom.puffs.flatMap(() => ['moveTo', 'ellipse', 'closePath']);
+      expect(fill).toHaveBeenCalledTimes(8);
+      for (let layer = 0; layer < 4; layer++) {
+        const path = fill.mock.calls[layer][0];
+        expect(path.ops).toEqual(expected);
+        expect(fill.mock.calls[layer + 4][0]).toBe(path);
       }
+    } finally {
+      vi.unstubAllGlobals();
     }
-    expect(ctx.fill).toHaveBeenCalledTimes(4);
   });
 });

@@ -6,6 +6,8 @@ import { roundRect } from './WorldRenderer.ts';
 import { drawMerchantStall, drawWarehouse, PropState } from './world-props.ts';
 import { drawConstructionSite } from './world-construction.ts';
 import { PLAZA_BUILDING_BASE_OFFSET } from '../gameplay/world-collision.ts';
+import { intersectsView } from './view-bounds.ts';
+import type { ViewRect } from './world-terrain.ts';
 
 const TAU = Math.PI * 2;
 const BUILD_TRANSITION_SECONDS = 0.7;
@@ -61,7 +63,8 @@ export class BuildingRenderer {
     state: GameState,
     targetProgress: number,
     options: BridgeGuideOptions,
-    showGuides: boolean
+    showGuides: boolean,
+    view: ViewRect
   ): void {
     if (state !== this.buildState) {
       this.buildState = state;
@@ -71,6 +74,8 @@ export class BuildingRenderer {
     const progress = this.getVisualProgress(bp.id, targetProgress, options.worldTime);
     const built = state.builds[bp.id]?.built;
     if (!built && (!showGuides || !isBlueprintUnlocked(bp, state))) return;
+    // Inclui placas, sombras, cabos e o dirigível atracado acima da obra.
+    if (!intersectsView(view, bp.x - 110, bp.y - 110, bp.x + bp.w + 110, bp.y + bp.h + 65)) return;
 
     if (bp.isBridge) {
       this.drawBridge(ctx, bp, progress, options, showGuides, !!built);
@@ -291,33 +296,28 @@ export class BuildingRenderer {
   ): void {
     if (points.length < 2) return;
 
-    const tracePath = () => {
-      ctx.beginPath();
-      const firstH = points[0].isEnd ? 18 : 13;
-      ctx.moveTo(points[0].x, points[0].y - firstH);
-
-      for (let i = 0; i < points.length - 1; i++) {
-        const p0 = points[i];
-        const p1 = points[i + 1];
-        const h0 = p0.isEnd ? 18 : 13;
-        const h1 = p1.isEnd ? 18 : 13;
-        const mx = (p0.x + p1.x) * 0.5;
-        const my = (p0.y - h0 + (p1.y - h1)) * 0.5;
-        const wind = Math.sin(time * 2.1 + phaseOffset + i * 1.1) * 1.1;
-        const sag = 4.5 + wind;
-        ctx.quadraticCurveTo(mx, my + sag, p1.x, p1.y - h1);
-      }
-    };
-
     ctx.save();
+    ctx.beginPath();
+    const firstH = points[0].isEnd ? 18 : 13;
+    ctx.moveTo(points[0].x, points[0].y - firstH);
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[i];
+      const p1 = points[i + 1];
+      const h0 = p0.isEnd ? 18 : 13;
+      const h1 = p1.isEnd ? 18 : 13;
+      const mx = (p0.x + p1.x) * 0.5;
+      const my = (p0.y - h0 + (p1.y - h1)) * 0.5;
+      const wind = Math.sin(time * 2.1 + phaseOffset + i * 1.1) * 1.1;
+      const sag = 4.5 + wind;
+      ctx.quadraticCurveTo(mx, my + sag, p1.x, p1.y - h1);
+    }
+
     // Contorno escuro para leitura sobre grama e abismo
-    tracePath();
     ctx.strokeStyle = WOOD.ropeDark;
     ctx.lineWidth = emphasized ? 3.4 : 2.8;
     ctx.stroke();
 
     // Corpo da corda
-    tracePath();
     ctx.strokeStyle = emphasized ? WOOD.ropeLight : WOOD.ropeBase;
     ctx.lineWidth = emphasized ? 1.9 : 1.5;
     ctx.stroke();
@@ -506,10 +506,16 @@ export class BuildingRenderer {
     ctx.restore();
   }
 
-  renderAirshipFlight(ctx: CanvasRenderingContext2D, state: GameState, worldTime: number): void {
+  renderAirshipFlight(ctx: CanvasRenderingContext2D, state: GameState, worldTime: number, view: ViewRect): void {
     if (!state.builds.airshipDock?.built) return;
     const pose = getAirshipFlightPose(state.airship);
-    if (pose) this.drawAirship(ctx, worldTime, pose.opacity, pose.x, pose.y, pose.scale);
+    if (!pose) return;
+    const x = AIRSHIP_DOCK_POSITION.x + pose.x;
+    const y = AIRSHIP_DOCK_POSITION.y - 28 + pose.y;
+    const margin = 70 * pose.scale + 4;
+    if (intersectsView(view, x - margin, y - margin, x + margin, y + margin)) {
+      this.drawAirship(ctx, worldTime, pose.opacity, pose.x, pose.y, pose.scale);
+    }
   }
 
   private drawAirship(

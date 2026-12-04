@@ -25,7 +25,6 @@ export class GameLoop {
   private readonly backgroundTickIntervalMs: number;
   private readonly maxSubStepSec: number;
   private readonly maxCatchupSec: number;
-  private boundVisibilityChange: (() => void) | null = null;
   private frameRateListener: FrameRateListener | null = null;
   private frameWindowStart: number | null = null;
   private frameCount = 0;
@@ -55,35 +54,20 @@ export class GameLoop {
     if (this.isRunning) return;
     this.isRunning = true;
     this.lastTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
-
-    // 1. Inicia o ticker de segundo plano (Web Worker ou fallback timer)
-    this.startBackgroundTicker();
-
-    // 2. Registra listener de visibilidade de página
     if (typeof document !== 'undefined') {
-      this.boundVisibilityChange = () => this.handleVisibilityChange();
-      document.addEventListener('visibilitychange', this.boundVisibilityChange);
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
     }
-
-    // 3. Inicia o loop de animação ativo (requestAnimationFrame) se suportado
-    if (typeof requestAnimationFrame !== 'undefined') {
-      this.animFrameId = requestAnimationFrame(this.step);
-    }
+    this.syncScheduler();
   }
 
   stop(): void {
     this.isRunning = false;
     this.resetFrameRate();
-    if (this.animFrameId !== null && typeof cancelAnimationFrame !== 'undefined') {
-      cancelAnimationFrame(this.animFrameId);
-      this.animFrameId = null;
-    }
-
+    this.cancelFrame();
     this.stopBackgroundTicker();
 
-    if (this.boundVisibilityChange && typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', this.boundVisibilityChange);
-      this.boundVisibilityChange = null;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     }
   }
 
@@ -110,24 +94,21 @@ export class GameLoop {
 
   /** Loop do requestAnimationFrame (ativo quando a aba está em primeiro plano e visível). */
   private step = (timestamp: number): void => {
-    if (!this.isRunning) return;
+    this.animFrameId = null;
+    if (!this.isRunning || (typeof document !== 'undefined' && document.hidden)) return;
 
-    const now = typeof performance !== 'undefined' ? performance.now() : timestamp;
-    if (!this.lastTimestamp) {
-      this.lastTimestamp = now;
-    }
-
-    const elapsedSec = (now - this.lastTimestamp) / 1000;
-    this.lastTimestamp = now;
-
-    this.stepSimulation(elapsedSec);
+    this.advanceSimulation();
     this.onRender();
     this.sampleFrameRate(timestamp);
-
-    if (typeof requestAnimationFrame !== 'undefined') {
-      this.animFrameId = requestAnimationFrame(this.step);
-    }
+    if (this.isRunning) this.scheduleFrame();
   };
+
+  private advanceSimulation(): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const elapsedSec = (now - this.lastTimestamp) / 1000;
+    this.lastTimestamp = now;
+    this.stepSimulation(elapsedSec);
+  }
 
   private sampleFrameRate(timestamp: number): void {
     if (!this.frameRateListener || (typeof document !== 'undefined' && document.hidden)) return;
@@ -153,66 +134,48 @@ export class GameLoop {
     this.frameRateListener?.(null);
   }
 
-  /**
-   * Ticker em segundo plano acionado pelo Web Worker (imune a throttling de timers em abas inativas)
-   * ou pelo fallback de setInterval.
-   */
+  /** Mantém a simulação ativa em abas ocultas ou em ambientes sem requestAnimationFrame. */
   public onBackgroundTick = (): void => {
     if (!this.isRunning) return;
-
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (!this.lastTimestamp) {
-      this.lastTimestamp = now;
-      return;
-    }
-
-    const elapsedMs = now - this.lastTimestamp;
     const isHidden = typeof document !== 'undefined' && document.hidden;
+    if (!isHidden && typeof requestAnimationFrame !== 'undefined') return;
 
-    // Se a aba estiver visível e o requestAnimationFrame estiver ativo e rodando (intervalo recente < 45ms),
-    // o rAF assume o update + render perfeitamente sincronizado com o monitor.
-    if (!isHidden && elapsedMs < 45) {
-      return;
-    }
-
-    // A aba está em segundo plano (document.hidden) OU o rAF parou de disparar.
-    // O ticker assume o avanço da simulação em tempo real.
-    this.lastTimestamp = now;
-    this.stepSimulation(elapsedMs / 1000);
-
-    // Se a aba não estiver oculta (ex.: rAF apenas perdeu um frame), mantém o canvas desenhado.
-    // Quando document.hidden for true, pulamos o onRender() para economizar bateria e GPU.
-    if (!isHidden) {
-      this.onRender();
-    }
+    this.advanceSimulation();
+    if (!isHidden) this.onRender();
   };
 
-  private handleVisibilityChange(): void {
-    if (!this.isRunning || typeof document === 'undefined') return;
+  private handleVisibilityChange = (): void => {
+    if (!this.isRunning) return;
     this.resetFrameRate();
+    this.syncScheduler();
+  };
 
-    if (!document.hidden) {
-      // Ao voltar para a aba ativa:
-      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      if (this.lastTimestamp) {
-        const elapsedSec = (now - this.lastTimestamp) / 1000;
-        this.lastTimestamp = now;
-        this.stepSimulation(elapsedSec);
-      } else {
-        this.lastTimestamp = now;
-      }
-
-      // Renderiza imediatamente para que o usuário veja a tela atualizada sem atraso
-      this.onRender();
-
-      // Garante que o loop de requestAnimationFrame está rodando
-      if (this.animFrameId === null && typeof requestAnimationFrame !== 'undefined') {
-        this.animFrameId = requestAnimationFrame(this.step);
-      }
+  private syncScheduler(): void {
+    const isHidden = typeof document !== 'undefined' && document.hidden;
+    if (isHidden || typeof requestAnimationFrame === 'undefined') {
+      this.cancelFrame();
+      this.startBackgroundTicker();
+    } else {
+      this.stopBackgroundTicker();
+      this.scheduleFrame();
     }
   }
 
+  private scheduleFrame(): void {
+    if (this.animFrameId === null && typeof requestAnimationFrame !== 'undefined') {
+      this.animFrameId = requestAnimationFrame(this.step);
+    }
+  }
+
+  private cancelFrame(): void {
+    if (this.animFrameId !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this.animFrameId);
+    }
+    this.animFrameId = null;
+  }
+
   private startBackgroundTicker(): void {
+    if (this.worker || this.fallbackTimerId !== null) return;
     if (
       typeof window !== 'undefined' &&
       typeof Worker !== 'undefined' &&
@@ -221,47 +184,41 @@ export class GameLoop {
     ) {
       try {
         const workerCode = `
-          let timer = null;
-          self.onmessage = function(e) {
-            var cmd = (e.data && e.data.data) || e.data;
-            if (cmd === 'start') {
-              var interval = (e.data && e.data.interval) || 30;
-              if (timer !== null) clearInterval(timer);
-              timer = setInterval(function() {
-                self.postMessage('tick');
-              }, interval);
-            } else if (cmd === 'stop') {
-              if (timer !== null) {
-                clearInterval(timer);
-                timer = null;
-              }
-            }
+          self.onmessage = function(event) {
+            setInterval(function() { self.postMessage('tick'); }, event.data);
           };
         `;
         const blob = new Blob([workerCode], { type: 'application/javascript' });
         this.workerBlobUrl = URL.createObjectURL(blob);
-        this.worker = new Worker(this.workerBlobUrl);
-        this.worker.onmessage = () => {
-          this.onBackgroundTick();
+        const worker = new Worker(this.workerBlobUrl);
+        this.worker = worker;
+        worker.onmessage = () => {
+          if (this.worker === worker) this.onBackgroundTick();
         };
-        this.worker.postMessage({ data: 'start', interval: this.backgroundTickIntervalMs });
+        worker.onerror = () => {
+          if (this.worker !== worker) return;
+          this.stopBackgroundTicker();
+          this.startFallbackTicker();
+        };
+        worker.postMessage(this.backgroundTickIntervalMs);
         return;
       } catch (e) {
+        this.stopBackgroundTicker();
         console.warn('GameLoop: Worker inline indisponível, usando fallback de timer.', e);
       }
     }
+    this.startFallbackTicker();
+  }
 
+  private startFallbackTicker(): void {
     if (typeof window !== 'undefined') {
-      this.fallbackTimerId = window.setInterval(() => {
-        this.onBackgroundTick();
-      }, this.backgroundTickIntervalMs);
+      this.fallbackTimerId = window.setInterval(this.onBackgroundTick, this.backgroundTickIntervalMs);
     }
   }
 
   private stopBackgroundTicker(): void {
     if (this.worker) {
       try {
-        this.worker.postMessage('stop');
         this.worker.terminate();
       } catch {
         // Ignora erros ao terminar o worker
@@ -274,8 +231,8 @@ export class GameLoop {
       this.workerBlobUrl = null;
     }
 
-    if (this.fallbackTimerId !== null && typeof clearInterval !== 'undefined') {
-      clearInterval(this.fallbackTimerId);
+    if (this.fallbackTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.fallbackTimerId);
       this.fallbackTimerId = null;
     }
   }

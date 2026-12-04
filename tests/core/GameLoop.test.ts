@@ -121,7 +121,64 @@ describe('GameLoop background execution & timing', () => {
     loop.stop();
   });
 
-  it('yields when tab is visible and rAF has recently updated', () => {
+  it('switches schedulers without duplicating a visible render or losing elapsed time', () => {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('document', page);
+    const pendingFrames = new Map<number, FrameRequestCallback>();
+    let nextId = 0;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      pendingFrames.set(++nextId, callback);
+      return nextId;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => pendingFrames.delete(id));
+    const startTimer = vi.fn((_callback: () => void, _ms: number) => 1);
+    const stopTimer = vi.fn();
+    vi.stubGlobal('window', { setInterval: startTimer, clearInterval: stopTimer });
+
+    const onUpdate = vi.fn((_dt: number) => {});
+    const onRender = vi.fn();
+    const loop = new GameLoop(onUpdate, onRender);
+    const frameAt = (timestamp: number) => {
+      expect(pendingFrames.size).toBe(1);
+      const [id, callback] = [...pendingFrames][0];
+      pendingFrames.delete(id);
+      mockNow = timestamp;
+      callback(timestamp);
+    };
+
+    loop.start();
+    expect(startTimer).not.toHaveBeenCalled();
+    frameAt(1020);
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(pendingFrames.size).toBe(0);
+    expect(startTimer).toHaveBeenCalledTimes(1);
+    const [backgroundTick] = startTimer.mock.calls[0];
+    mockNow = 1050;
+    backgroundTick();
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.closeTo(0.03, 4), false);
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    page.hidden = false;
+    mockNow = 1090;
+    page.dispatchEvent(new Event('visibilitychange'));
+    backgroundTick();
+    expect(stopTimer).toHaveBeenCalledWith(1);
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    frameAt(1100);
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.closeTo(0.05, 4), false);
+    expect(onUpdate.mock.calls.reduce((sum, [dt]) => sum + dt, 0)).toBeCloseTo(0.1, 4);
+    expect(onRender).toHaveBeenCalledTimes(2);
+
+    loop.stop();
+    expect(pendingFrames.size).toBe(0);
+  });
+
+  it('uses the timer to simulate and render without requestAnimationFrame', () => {
     vi.stubGlobal('document', {
       hidden: false,
       addEventListener: vi.fn(),
@@ -133,17 +190,16 @@ describe('GameLoop background execution & timing', () => {
     const loop = new GameLoop(onUpdate, onRender);
     loop.start();
 
-    // Only 16ms passed and tab is visible (rAF handles this)
-    mockNow += 16;
+    mockNow += 30;
     loop.onBackgroundTick();
 
-    expect(onUpdate).not.toHaveBeenCalled();
-    expect(onRender).not.toHaveBeenCalled();
+    expect(onUpdate).toHaveBeenCalledWith(expect.closeTo(0.03, 4), false);
+    expect(onRender).toHaveBeenCalledTimes(1);
 
     loop.stop();
   });
 
-  it('reports animation FPS independently of fallback renders and time spent in a hidden tab', () => {
+  it('reports animation FPS during slow frames despite queued background ticks and resets on visibility changes', () => {
     const page = Object.assign(new EventTarget(), { hidden: false });
     vi.stubGlobal('document', page);
     let nextFrame: FrameRequestCallback;
@@ -175,7 +231,7 @@ describe('GameLoop background execution & timing', () => {
       loop.onBackgroundTick();
       frameAt(2000 + Math.round(frame * 1000 / 15));
     }
-    expect(onRender).toHaveBeenCalledTimes(30);
+    expect(onRender).toHaveBeenCalledTimes(15);
     expect(onFrameRate.mock.calls).toEqual([[null], [60], [15]]);
 
     frameAt(3500);

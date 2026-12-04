@@ -1,0 +1,81 @@
+# Otimização de FPS do Ziguiridubi
+
+## O problema e a meta
+
+Os prints que motivaram o trabalho mostravam **48 FPS no zoom máximo** e **34 FPS no zoom de jogo normal**. O zoom padrão é 1× e o máximo é 3×. Com a mesma janela, 1× mostra nove vezes mais área em coordenadas do mundo. Isso aumenta o número de elementos que podem entrar em tela. A carga também depende do DPR, da resolução física e do que está visível.
+
+A meta é sustentar **120 Hz em PCs de entrada, Android intermediário e iPhone ProMotion nos modos em que o navegador efetivamente entrega 120 Hz**. O orçamento é **8,33 ms por quadro**. Nas combinações de aparelho e navegador que entregam 60 ou 90 Hz, a meta é sustentar a cadência medida. A implementação preserva arte, resolução, limite de DPR, densidade dos efeitos, iluminação e animações.
+
+## Diagnóstico que orientou a primeira rodada
+
+O diagnóstico inicial usou o build de produção que estava no ar em `d0aa2eb`, Chromium headless, rasterização por software, 1440×900, DPR 1, mesma seed, mesma câmera, dia seco e personagem parado. Em duas passagens, o zoom 1× ficou em torno de **36 FPS**, contra **59 FPS** em 3×. Em outro teste controlado, omitir temporariamente só o passe `WorldRenderer.renderIslands` aproximou o zoom 1× do teto de **59 FPS** daquele ambiente. A simulação ficou em até **0,4 ms no p95**.
+
+A ablação foi feita em memória no navegador para atribuir custo. Ela colocou o terreno no topo da investigação. O tempo do método JavaScript registra a submissão das operações de desenho. Rasterização, composição, sincronização com a tela e apresentação também afetam quanto tempo decorre entre dois quadros.
+
+Na checagem deste checkpoint, o benchmark mediu a versão no ar e o build desta branch em sequência. Cada caso teve um segundo de aquecimento e quatro segundos de amostra. A sessão foi desktop 1440×900, DPR 1, dia seco, personagem parado e Chromium headless.
+
+| Zoom | FPS publicado | FPS da branch | p95 entre quadros publicado | p95 entre quadros da branch |
+| --- | ---: | ---: | ---: | ---: |
+| 1× | 33,6 | 37,2 | 37 ms | 33 ms |
+| 3× | 60,7 | 60,6 | 24 ms | 22 ms |
+
+O ganho em 1× apareceu nessa amostra curta. O ambiente headless por software tem cadência perto de 60 Hz e os números variam entre execuções. A validação de desempenho segue aberta para os aparelhos reais da matriz.
+
+## O que está na branch
+
+### Terreno, nuvens e praça
+
+- [Terreno vivo](src/rendering/world-terrain.ts). Guarda por ilha os detalhes decorativos que passam no teste de ocupação dos recursos. A chave considera a lista do mundo e compara posição e raio dos recursos. Isso cobre troca de mapa e respawn que move o mesmo objeto. Recursos exauridos continuam ocupando a mesma área para esse cálculo, seguindo a regra original. A seleção mantém a ordem original e a atualização do vento, da interação com o jogador e do ciclo de luz.
+- [Geometria do relevo](src/rendering/world-landforms.ts). Reutiliza caminhos vetoriais de superfície, borda, falésia e facetas. O [desenho do mundo](src/rendering/WorldRenderer.ts) também reaproveita a geometria da praça e as quatro camadas de cada nuvem pela identidade da sua lista de volumes. Cor, opacidade, brisa, posição e ordem ainda são avaliadas no quadro. As ilhas bloqueadas continuam recebendo opacidade nas operações originais de pintura.
+- Pedrinhas, manchas, partes fixas de cogumelos e detalhes decorativos reaproveitam os caminhos locais. As partes que se movem continuam calculadas com o relógio do jogo. O cache desta rodada é de geometria vetorial, que acompanha o zoom e a resolução do Canvas.
+
+### Seleção do que desenhar
+
+- [Recursos](src/rendering/ResourceRenderer.ts) são filtrados em uma passagem e separados em duas listas reutilizáveis. Os mesmos limites de tela e a profundidade do pé do jogador decidem o que fica à frente ou atrás. Cada lista mantém a ordem dos nós do mundo.
+- O [renderizador](src/rendering/CanvasRenderer.ts) passa os limites visíveis aos desenhos de construções, drones e efeitos. Os limites incluem saliências como placas, sombras, rotor e o dirigível. A transição de obra e a direção do drone são atualizadas mesmo fora da tela. Os efeitos continuam avançando pelo mesmo relógio, incluindo o rastro das entregas ao armazém.
+
+### Loop, retomada e interface
+
+- O [GameLoop](src/core/GameLoop.ts) concentra o desenho visível no `requestAnimationFrame`. O ticker assume a simulação na aba oculta e o fallback quando não há rAF. O mesmo relógio monotônico contabiliza o tempo em ambas as situações. A retomada preserva a atualização visual e reinicia a janela do contador de FPS.
+- O [HUD](src/ui/HUDView.ts) evita reescrever o aviso de tempestade se a informação exibida for a mesma. O [cartão de inspeção](src/ui/WorldInspectionCard.ts) reaproveita seus elementos e só refaz o conteúdo quando seus dados mudam. A simulação evita consultar a obra próxima para um cartão que está fechado.
+- As mudanças conservam o formato dos saves, o passo de simulação e as regras de produção. O diagnóstico atual orienta a próxima etapa de iluminação, rasterização ou GPU de acordo com o que o perfil mostrar.
+
+## Como retomar em casa
+
+```bash
+git fetch origin
+git switch --track origin/codex/otimizacao-fps
+npm install
+npx playwright install chromium
+npm run typecheck
+npm test
+npm run build
+npm run preview
+```
+
+Se a branch local já existir, use `git switch codex/otimizacao-fps` e atualize a partir do remoto.
+
+Com o preview rodando, execute em outro terminal. O benchmark usa um visitante isolado e grava JSON na saída padrão.
+
+```bash
+# Comparação rápida do centro inicial em zoom padrão e máximo
+node scripts/benchmark-fps.mjs --url http://127.0.0.1:4173/ --zooms 1,3 --seconds 4 --profile
+
+# Cena móvel mais pesada, com chuva, zoom e movimento
+node scripts/benchmark-fps.mjs --url http://127.0.0.1:4173/ --profiles compact --dprs 2 --scenarios advanced-storm --zooms 0.25,1,3 --motions move --seconds 10
+
+# Diagnóstico de um cenário e capturas determinísticas em 0, 60 e 120 ticks
+node scripts/benchmark-fps.mjs --url http://127.0.0.1:4173/ --scenarios advanced-night --zooms 1 --profile --trace-dir test-results/fps-trace --snapshot-dir test-results/fps-snapshots
+
+node scripts/benchmark-fps.mjs --help
+```
+
+Para comparar com a base original, execute o mesmo script contra um build do commit `d0aa2eb`. O JSON registra seed, cenário, DPR, resolução física do Canvas, módulos carregados, dados do renderizador, taxa de controle, fps, p50/p95/p99, estimativa de quadros perdidos e tempos das etapas quando `--profile` está ativo. Compare antes e depois na mesma máquina, usando uma rodada sem instrumentação para a cadência e uma com trace para atribuir o custo.
+
+## Validação e próximos passos
+
+- **Verificações desta entrega.** O TypeScript e os **168 testes unitários** passaram. A checagem gráfica isolada da primeira rodada de cache do terreno comparou sete casos em Chromium, com zero pixels diferentes. Incluiu zoom aberto, DPR 1/2, transparência, luz e mudanças de posição e raio no mesmo nó.
+- **Próxima medição.** Repetir a matriz em hardware com GPU ativa, no PC onde houve a queda, em um Android intermediário de 120 Hz e em um iPhone ProMotion. Usar zoom 0,25×, 1× e 3×, início e fim de jogo, câmera em movimento, noite com lanterna, tempestade, combate e drones. Conferir uma tela de 60 Hz em paralelo e medir 15 minutos no cenário móvel mais pesado para capturar aquecimento.
+- **Critério para fechar a meta.** Exigir pelo menos 99% dos quadros previstos pela cadência medida, em três rodadas de 60 segundos por cenário. A 120 Hz, usar p95 de até 5 ms de trabalho da aplicação na thread principal e verificar a apresentação efetiva pelo trace. Conferir as sequências visuais com seed e relógio iguais, além de entrada e saída do campo de visão, respawn, saves e retomada de aba.
+- **Se ainda faltar desempenho.** Usar o trace para decidir o próximo gargalo. Se a máscara da lanterna pesar, testar limitar o trabalho à área iluminada preservando composição e alinhamento. Se a rasterização do terreno continuar dominante, medir um protótipo WebGL2 só para essa camada. Integrar a aceleração apenas depois de medir composição e verificar paridade visual. Considerar índice espacial de colisão e sombras se os tempos de simulação justificarem.
+- **Publicação.** Esta entrega é um checkpoint de Git. A etapa seguinte de publicação é testar o build candidato em um canal de prévia do Firebase. Promover o build validado para a versão principal depois que a matriz física passar.

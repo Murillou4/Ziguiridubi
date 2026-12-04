@@ -5,7 +5,7 @@ import type { IslandLighting, SkyPalette } from '../core/GameClock.ts';
 import { LIGHTNING_RADIUS } from '../config/defense.ts';
 import type { StormStrike } from '../gameplay/StormDefenseSystem.ts';
 import type { WeatherSnapshot } from '../core/RainCycle.ts';
-import { drawIslandCliff, traceIslandSurface } from './world-landforms.ts';
+import { drawIslandCliff, getIslandSurfacePath } from './world-landforms.ts';
 import {
   drawIslandAmbient,
   drawIslandLanternGlow,
@@ -20,15 +20,16 @@ const TAU = Math.PI * 2;
 const PLAZA_EDGE = [[-184, 12], [-173, -51], [-126, -93], [-49, -110], [49, -102],
   [126, -83], [172, -43], [183, 9], [165, 54], [103, 90], [22, 109], [-64, 101], [-145, 67]];
 
-function tracePlaza(ctx: CanvasRenderingContext2D, scale: number, offset: number): void {
-  ctx.beginPath();
+function createPlazaPath(scale: number, offset: number): Path2D {
+  const path = new Path2D();
   const last = PLAZA_EDGE[PLAZA_EDGE.length - 1];
-  ctx.moveTo((last[0] + PLAZA_EDGE[0][0]) * scale / 2, (last[1] + PLAZA_EDGE[0][1]) * scale / 2 + offset);
+  path.moveTo((last[0] + PLAZA_EDGE[0][0]) * scale / 2, (last[1] + PLAZA_EDGE[0][1]) * scale / 2 + offset);
   PLAZA_EDGE.forEach(([x, y], index) => {
     const [nextX, nextY] = PLAZA_EDGE[(index + 1) % PLAZA_EDGE.length];
-    ctx.quadraticCurveTo(x * scale, y * scale + offset, (x + nextX) * scale / 2, (y + nextY) * scale / 2 + offset);
+    path.quadraticCurveTo(x * scale, y * scale + offset, (x + nextX) * scale / 2, (y + nextY) * scale / 2 + offset);
   });
-  ctx.closePath();
+  path.closePath();
+  return path;
 }
 
 function fractional(value: number): number {
@@ -96,8 +97,7 @@ function resolveCloudPalette(sky?: SkyPalette, lighting?: IslandLighting): Cloud
 
 const DEFAULT_CLOUD_GEOMETRY = createRandomCloudGeometry(() => 0.2);
 
-function appendCloudLayerPath(
-  ctx: CanvasRenderingContext2D,
+function createCloudLayerPath(
   puffs: readonly CloudPuff[],
   offsetX: number,
   offsetY: number,
@@ -105,8 +105,8 @@ function appendCloudLayerPath(
   scaleRy: number,
   padRx: number = 0,
   padRy: number = 0
-): void {
-  ctx.beginPath();
+): Path2D {
+  const path = new Path2D();
   for (let i = 0; i < puffs.length; i++) {
     const p = puffs[i];
     const cx = p.x + offsetX;
@@ -114,10 +114,11 @@ function appendCloudLayerPath(
     const rx = Math.max(1, p.rx * scaleRx + padRx);
     const ry = Math.max(1, p.ry * scaleRy + padRy);
     // Inicia cada subcaminho explicitamente para evitar linhas retas ligando os volumes.
-    ctx.moveTo(cx + rx, cy);
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
-    ctx.closePath();
+    path.moveTo(cx + rx, cy);
+    path.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+    path.closePath();
   }
+  return path;
 }
 
 export function roundRect(
@@ -138,6 +139,9 @@ export function roundRect(
 }
 
 export class WorldRenderer {
+  private readonly cloudPaths = new WeakMap<readonly CloudPuff[], readonly Path2D[]>();
+  private plazaPaths?: readonly Path2D[];
+
   renderSky(ctx: CanvasRenderingContext2D, w: number, h: number, sky?: SkyPalette): void {
     const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
     bgGrad.addColorStop(0, sky?.top ?? '#193547');
@@ -323,6 +327,16 @@ export class WorldRenderer {
       }
 
       const effAlpha = clamp(c.alpha * palette.alphaFactor, 0, 1);
+      let paths = this.cloudPaths.get(puffs);
+      if (!paths) {
+        paths = [
+          createCloudLayerPath(puffs, 0, 1, 1, 1, 6, 5),
+          createCloudLayerPath(puffs, 2.5, 5.5, 0.98, 0.94),
+          createCloudLayerPath(puffs, 0, 0, 1, 1),
+          createCloudLayerPath(puffs, -3.5, -4.5, 0.76, 0.72)
+        ];
+        this.cloudPaths.set(puffs, paths);
+      }
 
       ctx.save();
       ctx.translate(c.x, c.y + bobY);
@@ -331,26 +345,22 @@ export class WorldRenderer {
       // 1. Halo atmosférico externo suave
       ctx.globalAlpha = baseAlpha * effAlpha * 0.28;
       ctx.fillStyle = palette.halo;
-      appendCloudLayerPath(ctx, puffs, 0, 1, 1, 1, 6, 5);
-      ctx.fill();
+      ctx.fill(paths[0]);
 
       // 2. Base sombreada 2.5D (luz vinda do canto superior esquerdo)
       ctx.globalAlpha = baseAlpha * effAlpha * 0.72;
       ctx.fillStyle = palette.shadow;
-      appendCloudLayerPath(ctx, puffs, 2.5, 5.5, 0.98, 0.94);
-      ctx.fill();
+      ctx.fill(paths[1]);
 
       // 3. Corpo principal da nuvem
       ctx.globalAlpha = baseAlpha * effAlpha;
       ctx.fillStyle = palette.body;
-      appendCloudLayerPath(ctx, puffs, 0, 0, 1, 1);
-      ctx.fill();
+      ctx.fill(paths[2]);
 
       // 4. Realce superior iluminado pelo sol
       ctx.globalAlpha = baseAlpha * effAlpha * 0.65;
       ctx.fillStyle = palette.highlight;
-      appendCloudLayerPath(ctx, puffs, -3.5, -4.5, 0.76, 0.72);
-      ctx.fill();
+      ctx.fill(paths[3]);
 
       ctx.restore();
     }
@@ -379,26 +389,22 @@ export class WorldRenderer {
       drawIslandHangings(ctx, isl, worldTime, view);
 
       ctx.fillStyle = isl.edgeColor;
-      traceIslandSurface(ctx, isl, 8);
-      ctx.fill();
+      ctx.fill(getIslandSurfacePath(isl, true));
 
       ctx.fillStyle = isl.topColor;
-      traceIslandSurface(ctx, isl);
-      ctx.fill();
+      ctx.fill(getIslandSurfacePath(isl));
 
       drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes);
 
       if (isl.id === 'hub') {
         // Praça de terra batida, com borda irregular e pedras discretas.
+        const plaza = this.plazaPaths ??= [createPlazaPath(1.08, 6), createPlazaPath(1.015, 4), createPlazaPath(.99, 0)];
         ctx.fillStyle = '#668b59';
-        tracePlaza(ctx, 1.08, 6);
-        ctx.fill();
+        ctx.fill(plaza[0]);
         ctx.fillStyle = '#9e906b';
-        tracePlaza(ctx, 1.015, 4);
-        ctx.fill();
+        ctx.fill(plaza[1]);
         ctx.fillStyle = '#b8a880';
-        tracePlaza(ctx, .99, 0);
-        ctx.fill();
+        ctx.fill(plaza[2]);
 
         // Lajes e pequenas marcas criam textura sem obstruir a circulação.
         const stones = [[-145, -34, 15, 8], [-121, 43, 18, 9], [-70, 69, 14, 7],

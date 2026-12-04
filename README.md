@@ -45,6 +45,17 @@ npm run build
 npm run preview
 ```
 
+Com o preview rodando, compare builds com a mesma cena e configuração do Chromium. O benchmark grava os resultados em JSON na saída padrão.
+
+```bash
+node scripts/benchmark-fps.mjs --url http://127.0.0.1:4173/ --zooms 0.25,1,3 --seconds 10
+node scripts/benchmark-fps.mjs --help
+```
+
+Para avaliar 120 Hz, rode com `--headed` em uma tela de 120 Hz, confirme a cadência de controle e compare os intervalos e quadros perdidos. Use `--profile` e `--trace-dir` em uma rodada de diagnóstico. Complete a validação móvel em aparelhos reais com Chrome e Safari.
+
+O [relatório de otimização de FPS](OTIMIZACAO_FPS.md) detalha a implementação, as medições e a validação pendente.
+
 ## Estrutura
 
 - `src/app`: composição e ciclo de vida da aplicação.

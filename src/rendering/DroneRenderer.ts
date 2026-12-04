@@ -1,6 +1,8 @@
 import type { DroneEntity, DroneKind } from '../domain/types.ts';
 import { WAREHOUSE_POSITION } from '../config/buildings.ts';
 import { drawResourceIcon } from './world-drops.ts';
+import { intersectsView } from './view-bounds.ts';
+import type { ViewRect } from './world-terrain.ts';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -235,13 +237,14 @@ export function paintDronePortrait(ctx: Ctx): void {
 export class DroneRenderer {
   private readonly heading = new WeakMap<DroneEntity, number>();
 
-  renderDrones(ctx: Ctx, drones: readonly DroneEntity[], worldTime: number): void {
+  renderDrones(ctx: Ctx, drones: readonly DroneEntity[], worldTime: number, view: ViewRect): void {
     for (const drone of drones) {
       const working = drone.state === 'harvest';
       const destination = drone.state === 'return' ? WAREHOUSE_POSITION : drone.targetNode;
       const dx = destination ? destination.x - drone.x : 0;
       const facing = Math.abs(dx) > 3 ? Math.sign(dx) : this.heading.get(drone) ?? 1;
       this.heading.set(drone, facing);
+      if (!intersectsView(view, drone.x - 40, drone.y - 40, drone.x + 40, drone.y + 36)) continue;
       const bob = Math.sin(drone.bobPhase) * (working ? 1.4 : 2.8);
 
       ctx.save();

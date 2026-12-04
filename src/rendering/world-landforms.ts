@@ -64,11 +64,64 @@ const landforms: Record<string, Landform> = {
   }
 };
 
-// The corners fit around the existing walkable rectangle, including legacy saves.
-export function traceIslandSurface(ctx: CanvasRenderingContext2D, island: IslandDef, offsetY = 0): void {
-  ctx.beginPath();
-  ctx.roundRect(island.x - island.w / 2, island.y - island.h / 2 + offsetY,
-    island.w, island.h, (landforms[island.id] ?? meadow).corners);
+interface IslandPaths {
+  surface: Path2D;
+  edge: Path2D;
+  cliff: Path2D;
+  facets: readonly { color: string; path: Path2D }[];
+}
+
+const islandPaths = new WeakMap<IslandDef, IslandPaths>();
+
+function getIslandPaths(island: IslandDef): IslandPaths {
+  let paths = islandPaths.get(island);
+  if (paths) return paths;
+
+  const { corners, cliff, facets } = landforms[island.id] ?? meadow;
+  const surface = new Path2D();
+  const edge = new Path2D();
+  const surfaceLeft = island.x - island.w / 2;
+  const surfaceTop = island.y - island.h / 2;
+  // The corners fit around the existing walkable rectangle, including legacy saves.
+  surface.roundRect(surfaceLeft, surfaceTop, island.w, island.h, corners);
+  edge.roundRect(surfaceLeft, surfaceTop + 8, island.w, island.h, corners);
+
+  const width = island.w - 20;
+  const left = island.x - width / 2;
+  const foot = island.y + island.h / 2;
+  const cliffPath = new Path2D();
+  cliffPath.moveTo(left, foot - 28);
+  cliffPath.lineTo(left + width, foot - 28);
+  for (let i = cliff.length - 1; i >= 0; i--) {
+    const [position, depth] = cliff[i];
+    cliffPath.lineTo(left + width * position, foot + depth);
+  }
+  cliffPath.closePath();
+
+  const facetPaths = facets.map((color, index) => {
+    const path = new Path2D();
+    for (let i = index; i < cliff.length - 1; i += 2) {
+      const [start, depth] = cliff[i];
+      const [end, nextDepth] = cliff[i + 1];
+      const x0 = left + width * start;
+      const x1 = left + width * end;
+      path.moveTo(x0 - 6, foot);
+      path.lineTo(x1 - 12, foot);
+      path.lineTo(x1, foot + nextDepth);
+      path.lineTo(x0, foot + depth);
+      path.closePath();
+    }
+    return { color, path };
+  });
+
+  paths = { surface, edge, cliff: cliffPath, facets: facetPaths };
+  islandPaths.set(island, paths);
+  return paths;
+}
+
+export function getIslandSurfacePath(island: IslandDef, edge = false): Path2D {
+  const paths = getIslandPaths(island);
+  return edge ? paths.edge : paths.surface;
 }
 
 export function drawIslandRelief(ctx: CanvasRenderingContext2D, island: IslandDef): void {
@@ -90,37 +143,12 @@ export function drawIslandRelief(ctx: CanvasRenderingContext2D, island: IslandDe
 }
 
 export function drawIslandCliff(ctx: CanvasRenderingContext2D, island: IslandDef): void {
-  const { cliff, facets } = landforms[island.id] ?? meadow;
-  const width = island.w - 20;
-  const left = island.x - width / 2;
-  const foot = island.y + island.h / 2;
+  const { edge, cliff, facets } = getIslandPaths(island);
   ctx.fillStyle = island.cliffColor;
-  traceIslandSurface(ctx, island, 8);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(left, foot - 28);
-  ctx.lineTo(left + width, foot - 28);
-  for (let i = cliff.length - 1; i >= 0; i--) {
-    const [position, depth] = cliff[i];
-    ctx.lineTo(left + width * position, foot + depth);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  for (const [index, color] of facets.entries()) {
+  ctx.fill(edge);
+  ctx.fill(cliff);
+  for (const { color, path } of facets) {
     ctx.fillStyle = color;
-    ctx.beginPath();
-    for (let i = index; i < cliff.length - 1; i += 2) {
-      const [start, depth] = cliff[i];
-      const [end, nextDepth] = cliff[i + 1];
-      const x0 = left + width * start;
-      const x1 = left + width * end;
-      ctx.moveTo(x0 - 6, foot);
-      ctx.lineTo(x1 - 12, foot);
-      ctx.lineTo(x1, foot + nextDepth);
-      ctx.lineTo(x0, foot + depth);
-      ctx.closePath();
-    }
-    ctx.fill();
+    ctx.fill(path);
   }
 }

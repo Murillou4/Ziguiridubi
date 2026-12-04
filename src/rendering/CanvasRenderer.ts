@@ -29,6 +29,7 @@ import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
 import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
 import { renderDefenseAreas } from './defense-props.ts';
 import { defenseCenter, distance } from '../gameplay/defense-areas.ts';
+import { intersectsView } from './view-bounds.ts';
 
 const INTERACTION_PROMPT_RANGE = 58;
 const INTERACTION_PROMPT_DELAY = 0.22;
@@ -151,27 +152,34 @@ export class CanvasRenderer {
       trackedBlueprintId: state.trackedBuildId
     };
     const playerDepth = player.y + PLAYER_FEET_OFFSET;
+    this.resourceRenderer.prepareVisibleNodes(worldSystem.nodes, worldSystem.islands, state, playerDepth, view);
     const drawScenery = (foreground: boolean) => {
       for (const bp of buildingSystem.blueprints) {
         const inFront = !bp.isBridge && buildingGroundY(bp) > playerDepth;
         if (inFront !== foreground) continue;
         const progress = buildingSystem.getBlueprintProgress(bp, state);
-        this.buildingRenderer.renderProject(ctx, bp, state, progress, guideOptions, showGuides);
+        this.buildingRenderer.renderProject(ctx, bp, state, progress, guideOptions, showGuides, view);
       }
-      if ((plazaBuildingGroundY(MERCHANT_POSITION.y) > playerDepth) === foreground) {
+      const merchantGroundY = plazaBuildingGroundY(MERCHANT_POSITION.y);
+      if ((merchantGroundY > playerDepth) === foreground &&
+        intersectsView(view, MERCHANT_POSITION.x - 100, merchantGroundY - 120, MERCHANT_POSITION.x + 100, merchantGroundY + 45)) {
         this.buildingRenderer.renderMerchantStall(ctx, MERCHANT_POSITION.x, MERCHANT_POSITION.y, {
           active: activeModal === 'modalMerchant' ? 1 : 0
         });
       }
-      if ((plazaBuildingGroundY(WAREHOUSE_POSITION.y) > playerDepth) === foreground) {
+      const warehouseGroundY = plazaBuildingGroundY(WAREHOUSE_POSITION.y);
+      if ((warehouseGroundY > playerDepth) === foreground &&
+        intersectsView(view, WAREHOUSE_POSITION.x - 100, warehouseGroundY - 120, WAREHOUSE_POSITION.x + 100, warehouseGroundY + 45)) {
         this.buildingRenderer.renderWorkbenchAndWarehouse(ctx, WAREHOUSE_POSITION.x, WAREHOUSE_POSITION.y, {
           active: activeModal === 'modalWorkshop' ? 1 : this.effectsRenderer.warehouseOpening
         });
       }
-      if (state.builds.airshipDock?.built && (AIRSHIP_WAREHOUSE_POSITION.y > playerDepth) === foreground) {
+      const dockWarehouse = AIRSHIP_WAREHOUSE_POSITION;
+      if (state.builds.airshipDock?.built && (dockWarehouse.y > playerDepth) === foreground &&
+        intersectsView(view, dockWarehouse.x - 90, dockWarehouse.y - 95, dockWarehouse.x + 90, dockWarehouse.y + 50)) {
         drawDockWarehouse(ctx, AIRSHIP_WAREHOUSE_POSITION.x, AIRSHIP_WAREHOUSE_POSITION.y, countStoredFlights(state.airship) > 0);
       }
-      this.resourceRenderer.renderNodes(ctx, worldSystem.nodes, worldSystem.islands, state, stats, worldTime, player, foreground, view, reducedMotion);
+      this.resourceRenderer.renderNodes(ctx, stats, worldTime, player, foreground, reducedMotion);
       renderEndgameSites(ctx, state, view, playerDepth, foreground);
     };
     drawScenery(false);
@@ -197,9 +205,9 @@ export class CanvasRenderer {
     if (showGuides && !tutorial) this.effectsRenderer.renderProjectTrackerArrow(ctx, player, state);
 
     // 11. Drones Autônomos
-    this.droneRenderer.renderDrones(ctx, drones, worldTime);
+    this.droneRenderer.renderDrones(ctx, drones, worldTime, view);
     renderDroneSurveys(ctx, state, view, worldTime);
-    this.buildingRenderer.renderAirshipFlight(ctx, state, worldTime);
+    this.buildingRenderer.renderAirshipFlight(ctx, state, worldTime, view);
 
     const lighting = realTime?.lighting;
     if (lighting) this.sceneLighting.render(ctx, view, lighting, lanternLight, state, worldSystem.nodes);
@@ -208,9 +216,9 @@ export class CanvasRenderer {
     this.worldRenderer.renderAmbient(ctx, worldSystem.islands, state, worldTime, view, realTime?.lighting);
 
     // 12. Partículas & Textos Flutuantes
-    this.effectsRenderer.renderWarehouseTransfers(ctx);
-    if (!reducedMotion) this.effectsRenderer.renderParticles(ctx);
-    this.effectsRenderer.renderFloatingTexts(ctx);
+    this.effectsRenderer.renderWarehouseTransfers(ctx, view);
+    if (!reducedMotion) this.effectsRenderer.renderParticles(ctx, view);
+    this.effectsRenderer.renderFloatingTexts(ctx, view);
 
     if (storm) this.worldRenderer.renderStormDischarge(ctx, storm.strike, storm.discharge);
     ctx.restore();

@@ -70,6 +70,14 @@ export class HUDView {
   private objectiveState?: GameState;
   private objectiveTutorial = false;
   private objectiveTimer?: number;
+  private stormNotice?: {
+    panel: HTMLElement;
+    title: HTMLElement;
+    details: HTMLElement;
+    clock: HTMLElement;
+  };
+  private stormMessageKey = '';
+  private stormSeconds?: number;
 
   constructor(private inventorySystem: InventorySystem) {}
 
@@ -111,27 +119,48 @@ export class HUDView {
   }
 
   updateStorm(state: GameState, event: StormDefenseSystem['event']): void {
-    const panel = document.getElementById('stormNotice');
-    if (!panel) return;
-    panel.hidden = !event;
-    if (!event) return;
+    if (!event) {
+      const panel = this.stormNotice?.panel;
+      if (panel && !panel.hidden) panel.hidden = true;
+      return;
+    }
 
-    const stage = panel.querySelector<HTMLElement>('[data-storm-title]')!;
-    const details = panel.querySelector<HTMLElement>('[data-storm-details]')!;
-    const clock = panel.querySelector<HTMLElement>('[data-storm-clock]')!;
+    if (!this.stormNotice) {
+      const panel = document.getElementById('stormNotice');
+      if (!panel) return;
+      this.stormNotice = {
+        panel,
+        title: panel.querySelector<HTMLElement>('[data-storm-title]')!,
+        details: panel.querySelector<HTMLElement>('[data-storm-details]')!,
+        clock: panel.querySelector<HTMLElement>('[data-storm-clock]')!
+      };
+    }
+
+    const { panel, title, details, clock } = this.stormNotice;
+    if (panel.hidden) panel.hidden = false;
+    const seconds = Math.ceil(event.remaining);
+    if (this.stormSeconds !== seconds) {
+      this.stormSeconds = seconds;
+      clock.textContent = `${seconds} s`;
+    }
+    const protectedByRod = String(Boolean(state.builds.lightningRod?.built));
+    if (panel.dataset.protected !== protectedByRod) panel.dataset.protected = protectedByRod;
+
+    const duration = Math.ceil(event.duration);
+    const messageKey = `${event.mode}:${event.kind}:${event.objective}:${event.level}:${duration}:${event.reward}`;
+    if (this.stormMessageKey === messageKey) return;
+    this.stormMessageKey = messageKey;
+
     const site = BLUEPRINTS_DEF.find(bp => bp.id === event.objective)?.name ?? 'Clareira';
     const warning = event.kind === 'storm' ? 'Aviso de tempestade' : 'Aviso de invasão';
     const text = event.mode === 'warning' ? `${warning} · ameaça ${event.level}/3`
       : event.mode === 'active' ? `Defenda ${site} · ameaça ${event.level}/3` : event.kind === 'storm' ? 'Tempestade passou' : 'Invasão encerrada';
-    const hint = event.mode === 'warning' ? `${site} · ${Math.ceil(event.duration)} s de defesa · até ${THREATS[event.level].reward} moedas`
+    const hint = event.mode === 'warning' ? `${site} · ${duration} s de defesa · até ${THREATS[event.level].reward} moedas`
       : event.mode === 'active' ? (event.kind === 'storm' ? 'Lanterna afasta Faíscas. Para-raios desvia descargas.' : 'Use a Torre de Vapor ou Sentinelas para interceptar os saqueadores.')
       : `${event.reward ? `+${event.reward} moedas pela defesa. ` : ''}Equipamentos reativam em segundos.`;
-    const time = `${Math.ceil(event.remaining)} s`;
-    if (stage.textContent !== text) stage.textContent = text;
+    if (title.textContent !== text) title.textContent = text;
     if (details.textContent !== hint) details.textContent = hint;
-    if (clock.textContent !== time) clock.textContent = time;
-    panel.dataset.stage = event.mode;
-    panel.dataset.protected = String(Boolean(state.builds.lightningRod?.built));
+    if (panel.dataset.stage !== event.mode) panel.dataset.stage = event.mode;
   }
 
   updateTutorial(cue: TutorialCue | null, mode: InputMode): void {

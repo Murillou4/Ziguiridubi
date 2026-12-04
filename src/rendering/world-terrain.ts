@@ -22,7 +22,7 @@ import {
 } from '../config/world.ts';
 import type { IslandLighting } from '../core/GameClock.ts';
 import { CLEAR_WEATHER, type WeatherSnapshot } from '../core/RainCycle.ts';
-import { drawIslandRelief, traceIslandSurface } from './world-landforms.ts';
+import { drawIslandRelief, getIslandSurfacePath } from './world-landforms.ts';
 
 export interface ViewRect {
   x0: number;
@@ -151,9 +151,9 @@ interface Tuft { x: number; y: number; h: number; spread: number; ph: number; ki
 interface Flower { x: number; y: number; h: number; ph: number; kind: number; col: number; size: number }
 interface Accent { x: number; y: number; size: number; kind: AccentKind; variant: number }
 interface Mushroom { x: number; y: number; r: number; ph: number; cap: number }
-interface Pebble { x: number; y: number; rx: number }
+interface Pebble { x: number; y: number; rx: number; path?: Path2D; shadowPath?: Path2D }
 interface Glint { x: number; y: number; ph: number; r: number }
-interface Patch { x: number; y: number; rx: number; ry: number }
+interface Patch { x: number; y: number; rx: number; ry: number; path?: Path2D }
 interface Vine { x: number; len: number; ph: number; root: boolean; bud: boolean; moss: number }
 interface Firefly { ax: number; ay: number; ph: number }
 interface Petal { sx: number; sy: number; period: number; ph: number; col: number }
@@ -206,6 +206,14 @@ interface Decor {
 }
 
 const cache = new Map<string, Decor>();
+type ResourceFootprint = Pick<ResourceNode, 'x' | 'y' | 'radius'>;
+type GroundDecor = Pick<Decor, 'tufts' | 'flowers' | 'accents' | 'mushrooms' | 'pebbles' | 'glints'>;
+interface GroundDecorCache {
+  footprints: ResourceFootprint[];
+  clear: GroundDecor;
+}
+const groundDecorByWorld = new WeakMap<readonly ResourceNode[], WeakMap<IslandDef, GroundDecorCache>>();
+const emptyResources: readonly ResourceNode[] = [];
 
 // ============================================================================
 // Utilidades matemáticas e geométricas
@@ -935,32 +943,97 @@ function drawFlower(ctx: CanvasRenderingContext2D, f: Flower, t: number, pal: Pa
   ctx.restore();
 }
 
+interface AccentGeometry {
+  body: Path2D;
+  bodyColor: string;
+  details: Path2D;
+  detailsColor: string;
+  rim?: Path2D;
+}
+
+const accentGeometry = new WeakMap<Accent, AccentGeometry>();
+let accentShadow: Path2D | undefined;
+
+function buildAccentGeometry(a: Accent): AccentGeometry {
+  const body = new Path2D();
+  const details = new Path2D();
+  if (a.kind === 'shrub') {
+    const tall = a.variant > 0.64;
+    body.moveTo(-19, 1);
+    body.bezierCurveTo(-23, -8, -16, -14, -10, -11);
+    body.bezierCurveTo(-14, tall ? -31 : -21, 5, tall ? -32 : -22, 7, -14);
+    body.bezierCurveTo(17, -20, 24, -7, 17, 1);
+    body.quadraticCurveTo(0, 9, -19, 1);
+    details.ellipse(-5, tall ? -18 : -13, tall ? 6 : 9, 4.6, -0.55, 0, TAU);
+    details.moveTo(16, -8);
+    details.ellipse(11, -8, 5, 2.8, -0.35, 0, TAU);
+    return { body, bodyColor: '#346647', details, detailsColor: tall ? '#659d56' : '#72a65b' };
+  }
+
+  if (a.kind === 'crystal') {
+    const peak = -12 - a.variant * 10;
+    body.moveTo(-19, 3);
+    body.lineTo(-15, -8);
+    body.lineTo(-9, -10);
+    body.lineTo(-6, -4);
+    body.lineTo(-2, peak + 4);
+    body.lineTo(5, peak);
+    body.lineTo(12, peak + 4);
+    body.lineTo(9, -5);
+    body.lineTo(17, -9);
+    body.lineTo(21, -5);
+    body.lineTo(14, 4);
+    body.lineTo(0, 6);
+    body.closePath();
+    details.moveTo(-6, 4);
+    details.lineTo(-2, peak + 4);
+    details.lineTo(5, peak);
+    details.lineTo(12, peak + 4);
+    details.lineTo(3, peak + 6);
+    details.lineTo(1, 5);
+    details.closePath();
+    details.moveTo(9, -5);
+    details.lineTo(17, -9);
+    details.lineTo(21, -5);
+    details.lineTo(12, -2);
+    details.closePath();
+    return { body, bodyColor: '#435672', details, detailsColor: '#8699b3' };
+  }
+
+  // Silhueta baixa e faces foscas para diferenciar os afloramentos dos nós de coleta.
+  const peak = -10 - a.variant * 5;
+  body.moveTo(-20, 2);
+  body.lineTo(-13, -7);
+  body.lineTo(-4, -6);
+  body.lineTo(5, peak);
+  body.lineTo(13, peak + 1);
+  body.lineTo(19, -4);
+  body.lineTo(15, 4);
+  body.lineTo(-11, 6);
+  body.closePath();
+  details.moveTo(-19, 2);
+  details.lineTo(-13, -7);
+  details.lineTo(-4, -6);
+  details.lineTo(5, peak);
+  details.lineTo(13, peak + 1);
+  details.lineTo(7, -5);
+  details.lineTo(-3, 0);
+  details.closePath();
+  const rim = new Path2D();
+  rim.moveTo(-2, -1);
+  rim.lineTo(7, -5);
+  rim.lineTo(13, peak + 1);
+  return { body, bodyColor: '#595647', details, detailsColor: '#94846f', rim };
+}
+
 function drawAccent(ctx: CanvasRenderingContext2D, a: Accent, t: number): void {
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.scale(a.variant < 0.5 ? a.size : -a.size, a.size);
   ctx.fillStyle = 'rgba(19,39,34,0.23)';
-  ctx.beginPath();
-  ctx.ellipse(0, 2, 19, 6, 0, 0, TAU);
-  ctx.fill();
+  ctx.fill(accentShadow ??= ellipsePath(0, 2, 19, 6));
 
-  if (a.kind === 'shrub') {
-    const tall = a.variant > 0.64;
-    ctx.fillStyle = '#346647';
-    ctx.beginPath();
-    ctx.moveTo(-19, 1);
-    ctx.bezierCurveTo(-23, -8, -16, -14, -10, -11);
-    ctx.bezierCurveTo(-14, tall ? -31 : -21, 5, tall ? -32 : -22, 7, -14);
-    ctx.bezierCurveTo(17, -20, 24, -7, 17, 1);
-    ctx.quadraticCurveTo(0, 9, -19, 1);
-    ctx.fill();
-    ctx.fillStyle = tall ? '#659d56' : '#72a65b';
-    ctx.beginPath();
-    ctx.ellipse(-5, tall ? -18 : -13, tall ? 6 : 9, 4.6, -0.55, 0, TAU);
-    ctx.moveTo(16, -8);
-    ctx.ellipse(11, -8, 5, 2.8, -0.35, 0, TAU);
-    ctx.fill();
-  } else if (a.kind === 'reeds') {
+  if (a.kind === 'reeds') {
     ctx.strokeStyle = '#52775b';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -982,72 +1055,21 @@ function drawAccent(ctx: CanvasRenderingContext2D, a: Accent, t: number): void {
       ctx.lineTo(tip + 1, -height - 3);
     }
     ctx.stroke();
-  } else if (a.kind === 'crystal') {
-    const peak = -12 - a.variant * 10;
-    ctx.fillStyle = '#435672';
-    ctx.beginPath();
-    ctx.moveTo(-19, 3);
-    ctx.lineTo(-15, -8);
-    ctx.lineTo(-9, -10);
-    ctx.lineTo(-6, -4);
-    ctx.lineTo(-2, peak + 4);
-    ctx.lineTo(5, peak);
-    ctx.lineTo(12, peak + 4);
-    ctx.lineTo(9, -5);
-    ctx.lineTo(17, -9);
-    ctx.lineTo(21, -5);
-    ctx.lineTo(14, 4);
-    ctx.lineTo(0, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#8699b3';
-    ctx.beginPath();
-    ctx.moveTo(-6, 4);
-    ctx.lineTo(-2, peak + 4);
-    ctx.lineTo(5, peak);
-    ctx.lineTo(12, peak + 4);
-    ctx.lineTo(3, peak + 6);
-    ctx.lineTo(1, 5);
-    ctx.closePath();
-    ctx.moveTo(9, -5);
-    ctx.lineTo(17, -9);
-    ctx.lineTo(21, -5);
-    ctx.lineTo(12, -2);
-    ctx.closePath();
-    ctx.fill();
   } else {
-    // Silhueta baixa e faces foscas para diferenciar os afloramentos dos nós de coleta.
-    const peak = -10 - a.variant * 5;
-    ctx.fillStyle = '#595647';
-    ctx.beginPath();
-    ctx.moveTo(-20, 2);
-    ctx.lineTo(-13, -7);
-    ctx.lineTo(-4, -6);
-    ctx.lineTo(5, peak);
-    ctx.lineTo(13, peak + 1);
-    ctx.lineTo(19, -4);
-    ctx.lineTo(15, 4);
-    ctx.lineTo(-11, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#94846f';
-    ctx.beginPath();
-    ctx.moveTo(-19, 2);
-    ctx.lineTo(-13, -7);
-    ctx.lineTo(-4, -6);
-    ctx.lineTo(5, peak);
-    ctx.lineTo(13, peak + 1);
-    ctx.lineTo(7, -5);
-    ctx.lineTo(-3, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#b37f61';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-2, -1);
-    ctx.lineTo(7, -5);
-    ctx.lineTo(13, peak + 1);
-    ctx.stroke();
+    let geometry = accentGeometry.get(a);
+    if (!geometry) {
+      geometry = buildAccentGeometry(a);
+      accentGeometry.set(a, geometry);
+    }
+    ctx.fillStyle = geometry.bodyColor;
+    ctx.fill(geometry.body);
+    ctx.fillStyle = geometry.detailsColor;
+    ctx.fill(geometry.details);
+    if (geometry.rim) {
+      ctx.strokeStyle = '#b37f61';
+      ctx.lineWidth = 1.5;
+      ctx.stroke(geometry.rim);
+    }
   }
   ctx.restore();
 }
@@ -1154,7 +1176,7 @@ export function drawIslandHangings(
   ctx.restore();
 }
 
-function nearResource(nodes: readonly ResourceNode[], x: number, y: number, padding: number): boolean {
+function nearResource(nodes: readonly ResourceFootprint[], x: number, y: number, padding: number): boolean {
   for (const node of nodes) {
     const r = node.radius + padding;
     const dx = node.x - x;
@@ -1164,6 +1186,51 @@ function nearResource(nodes: readonly ResourceNode[], x: number, y: number, padd
   return false;
 }
 
+function resourceLayoutMatches(
+  nodes: readonly ResourceNode[], islandId: string, footprints: readonly ResourceFootprint[]
+): boolean {
+  let index = 0;
+  for (const node of nodes) {
+    if (node.islandId !== islandId) continue;
+    const previous = footprints[index++];
+    if (!previous || node.x !== previous.x || node.y !== previous.y || node.radius !== previous.radius) return false;
+  }
+  return index === footprints.length;
+}
+
+function getClearGround(isl: IslandDef, decor: Decor, nodes: readonly ResourceNode[]): GroundDecor {
+  let groundByIsland = groundDecorByWorld.get(nodes);
+  if (!groundByIsland) {
+    groundByIsland = new WeakMap();
+    groundDecorByWorld.set(nodes, groundByIsland);
+  }
+
+  const cached = groundByIsland.get(isl);
+  if (cached && resourceLayoutMatches(nodes, isl.id, cached.footprints)) return cached.clear;
+
+  // Keep depleted resource footprints, and snapshot coordinates because respawn moves the same node.
+  const footprints: ResourceFootprint[] = [];
+  for (const node of nodes) {
+    if (node.islandId === isl.id) footprints.push({ x: node.x, y: node.y, radius: node.radius });
+  }
+  const clear: GroundDecor = {
+    tufts: decor.tufts.map(tufts => tufts.filter(tuft => !nearResource(footprints, tuft.x, tuft.y, 4))),
+    flowers: decor.flowers.filter(flower => !nearResource(footprints, flower.x, flower.y, flower.h + 5)),
+    accents: decor.accents.filter(accent => !nearResource(footprints, accent.x, accent.y, 24 * accent.size)),
+    mushrooms: decor.mushrooms.filter(mushroom => !nearResource(footprints, mushroom.x, mushroom.y, 12)),
+    pebbles: decor.pebbles.filter(pebble => !nearResource(footprints, pebble.x, pebble.y, 5)),
+    glints: decor.glints.filter(glint => !nearResource(footprints, glint.x, glint.y, 8))
+  };
+  groundByIsland.set(isl, { footprints, clear });
+  return clear;
+}
+
+function ellipsePath(x: number, y: number, rx: number, ry: number): Path2D {
+  const path = new Path2D();
+  path.ellipse(x, y, rx, ry, 0, 0, TAU);
+  return path;
+}
+
 export function drawIslandGround(
   ctx: CanvasRenderingContext2D,
   isl: IslandDef,
@@ -1171,58 +1238,50 @@ export function drawIslandGround(
   view?: ViewRect,
   focus?: FocusPoint,
   lighting?: IslandLighting,
-  nodes: readonly ResourceNode[] = []
+  nodes: readonly ResourceNode[] = emptyResources
 ): void {
   if (!islandVisible(isl, view, 40)) return;
   const d = getDecor(isl);
   const pal = d.pal;
   const baseAlpha = ctx.globalAlpha;
   const daylight = lighting?.daylight ?? 1;
-  const resources = nodes.filter(node => node.islandId === isl.id);
+  const clear = getClearGround(isl, d, nodes);
 
   ctx.save();
-  traceIslandSurface(ctx, isl);
-  ctx.clip();
+  ctx.clip(getIslandSurfacePath(isl));
   drawIslandRelief(ctx, isl);
 
   ctx.fillStyle = 'rgba(255,255,215,0.075)';
   for (let i = 0; i < d.patchesLight.length; i++) {
     const p = d.patchesLight[i];
     if (!inView(view, p.x, p.y, p.rx)) continue;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU);
-    ctx.fill();
+    ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.ry));
   }
   ctx.fillStyle = 'rgba(16,56,30,0.085)';
   for (let i = 0; i < d.patchesDark.length; i++) {
     const p = d.patchesDark[i];
     if (!inView(view, p.x, p.y, p.rx)) continue;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU);
-    ctx.fill();
+    ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.ry));
   }
 
-  for (let i = 0; i < d.pebbles.length; i++) {
-    const p = d.pebbles[i];
-    if (!inView(view, p.x, p.y, 10) || nearResource(resources, p.x, p.y, 5)) continue;
+  for (const p of clear.pebbles) {
+    if (!inView(view, p.x, p.y, 10)) continue;
     ctx.fillStyle = 'rgba(20,40,20,0.18)';
-    ctx.beginPath();
-    ctx.ellipse(p.x + 0.8, p.y + 1.2, p.rx * 1.1, p.rx * 0.55, 0, 0, TAU);
-    ctx.fill();
+    ctx.fill(p.shadowPath ??= ellipsePath(p.x + 0.8, p.y + 1.2, p.rx * 1.1, p.rx * 0.55));
     ctx.fillStyle = '#b3b9a8';
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, p.rx, p.rx * 0.65, 0, 0, TAU);
-    ctx.fill();
+    ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.rx * 0.65));
   }
 
   ctx.lineCap = 'round';
+  const primaryWavePhase = t * 1.1;
+  const secondaryWavePhase = t * 2.3;
   for (let k = 0; k < 3; k++) {
-    const arr = d.tufts[k];
+    const arr = clear.tufts[k];
     ctx.beginPath();
     for (let i = 0; i < arr.length; i++) {
       const g = arr[i];
-      if (!inView(view, g.x, g.y, 33) || nearResource(resources, g.x, g.y, 4)) continue;
-      const wave = Math.sin(t * 1.1 + g.x * 0.012 + g.y * 0.006) * 1.8 + Math.sin(t * 2.3 + g.ph) * 0.6;
+      if (!inView(view, g.x, g.y, 33)) continue;
+      const wave = Math.sin(primaryWavePhase + g.x * 0.012 + g.y * 0.006) * 1.8 + Math.sin(secondaryWavePhase + g.ph) * 0.6;
       const off = wave + bendFrom(g.x, g.y, focus);
       const h = g.h;
       const o = off * (h / 10);
@@ -1251,18 +1310,16 @@ export function drawIslandGround(
     ctx.stroke();
   }
 
-  for (const a of d.accents) {
-    if (!inView(view, a.x, a.y, 46) || nearResource(resources, a.x, a.y, 24 * a.size)) continue;
+  for (const a of clear.accents) {
+    if (!inView(view, a.x, a.y, 46)) continue;
     drawAccent(ctx, a, t);
   }
-  for (let i = 0; i < d.mushrooms.length; i++) {
-    const m = d.mushrooms[i];
-    if (!inView(view, m.x, m.y, 20) || nearResource(resources, m.x, m.y, 12)) continue;
+  for (const m of clear.mushrooms) {
+    if (!inView(view, m.x, m.y, 20)) continue;
     drawMushroom(ctx, m, t);
   }
-  for (let i = 0; i < d.flowers.length; i++) {
-    const f = d.flowers[i];
-    if (!inView(view, f.x, f.y, 42) || nearResource(resources, f.x, f.y, f.h + 5)) continue;
+  for (const f of clear.flowers) {
+    if (!inView(view, f.x, f.y, 42)) continue;
     drawFlower(ctx, f, t, pal, bendFrom(f.x, f.y, focus) * 0.7);
   }
 
@@ -1270,9 +1327,8 @@ export function drawIslandGround(
   if (daylight > 0.2) {
     ctx.strokeStyle = '#fffbe0';
     ctx.lineWidth = 0.9;
-    for (let i = 0; i < d.glints.length; i++) {
-      const g = d.glints[i];
-      if (!inView(view, g.x, g.y, 6) || nearResource(resources, g.x, g.y, 8)) continue;
+    for (const g of clear.glints) {
+      if (!inView(view, g.x, g.y, 6)) continue;
       const s = Math.sin(t * 1.7 + g.ph);
       if (s <= 0.1) continue;
       const a = s * s * s * daylight;
@@ -1319,8 +1375,7 @@ export function drawIslandLanternGlow(
   if (intensity <= 0.05 || (isl.id !== 'hub' && isl.id !== 'west_crystal') || !islandVisible(isl, view, 40)) return;
 
   ctx.save();
-  traceIslandSurface(ctx, isl);
-  ctx.clip();
+  ctx.clip(getIslandSurfacePath(isl));
   ctx.globalCompositeOperation = 'lighter';
   if (isl.id === 'hub') {
     ctx.globalAlpha *= intensity * .4;
