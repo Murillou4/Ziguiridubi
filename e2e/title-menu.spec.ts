@@ -1,5 +1,47 @@
 import { expect, test } from '@playwright/test';
 
+test('exibe somente as ações disponíveis no painel da conta', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const modes = [
+    ['login'],
+    ['copy', 'admin', 'sync', 'logout'],
+    ['copy', 'logout', 'local', 'cloud', 'backup']
+  ];
+  await page.locator('#titleAccount').evaluate(account => {
+    const fixture = account.cloneNode(true) as HTMLDetailsElement;
+    fixture.id = 'account-visibility-fixture';
+    fixture.hidden = false;
+    fixture.open = true;
+    const panel = fixture.querySelector<HTMLElement>('[data-account-panel]')!;
+    panel.hidden = false;
+    panel.innerHTML = `
+      <div class="account-actions">
+        <button type="button" data-action="login">Entrar com Google</button>
+        <button type="button" data-action="copy">Copiar meu ID</button>
+        <a href="./admin.html" data-action="admin">Painel admin</a>
+        <button type="button" data-action="sync">Sincronizar agora</button>
+        <button type="button" data-action="logout">Sair da conta</button>
+        <button type="button" data-action="retry">Tentar de novo</button>
+        <button type="button" data-action="import">Levar minha partida local</button>
+        <button type="button" data-action="fresh">Começar do zero</button>
+        <button type="button" data-action="local">Manter esta partida</button>
+        <button type="button" data-action="cloud">Usar a partida da nuvem</button>
+        <button type="button" data-action="backup">Baixar cópia local</button>
+      </div>`;
+    account.after(fixture);
+  });
+
+  const actions = page.locator('#account-visibility-fixture [data-action]');
+  for (const available of modes) {
+    await actions.evaluateAll((elements, visible) => {
+      for (const action of elements as HTMLElement[]) action.hidden = !visible.includes(action.dataset.action!);
+    }, available);
+    expect(await actions.filter({ visible: true }).evaluateAll(elements =>
+      (elements as HTMLElement[]).map(element => element.dataset.action)
+    )).toEqual(available);
+  }
+});
+
 test('abre ajuda e opções no menu inicial e devolve o foco ao fechar', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const title = page.locator('#titleScreen');
@@ -65,6 +107,8 @@ test('mantém as ações do menu ao alcance em telas móveis compactas', async (
     await expect(panel).toBeHidden();
     await summary.tap();
     await expect(panel).toBeVisible();
+    await expect(panel.locator('[data-account-action="login"]')).toBeVisible();
+    await expect(panel.locator('.account-actions > :visible')).toHaveCount(1);
     await summary.tap();
     await expect(panel).toBeHidden();
   }

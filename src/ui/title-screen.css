@@ -27,8 +27,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   color: var(--title-ink);
-  background: linear-gradient(90deg, #0c2429ef, #10282bd9 27%, #13292b4d 58%, transparent 80%),
-    linear-gradient(0deg, #0b1c22a8, transparent 46%);
+  background: linear-gradient(90deg, #0c2429d9, #10282b9e 25%, #13292b25 54%, transparent 76%),
+    linear-gradient(0deg, #0b1c225e, transparent 43%);
   transition: opacity 280ms ease;
 }
 
@@ -204,7 +204,11 @@
   font-size: .88rem;
 }
 
-.title-account .account-actions > :is(button, a) { min-height: 2.4rem; display: inline-flex; align-items: center; }
+.title-account .account-actions > :is(button, a):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
 .title-account-notice,
 .title-start-error {
   width: min(100%, 22rem);
@@ -270,7 +274,7 @@
     background-position: center 40%;
   }
   .title-screen {
-    background: linear-gradient(0deg, #0d252b 6%, #0e252cef 26%, #0e252cad 44%, #0e252c25 65%, transparent 82%),
+    background: linear-gradient(0deg, #0d252b 6%, #0e252cf2 26%, #0e252c80 44%, #0e252c15 66%, transparent 82%),
       linear-gradient(180deg, #0e252c76, transparent 22%);
   }
   .title-layout {
