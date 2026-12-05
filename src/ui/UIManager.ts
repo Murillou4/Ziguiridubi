@@ -72,7 +72,7 @@ export class UIManager {
     getState: () => GameState,
     getPlayer: () => PlayerState,
     getStats: () => DerivedStats,
-    onStartGame: () => void,
+    onStartGame: () => boolean,
     onResetConfirmed: () => void,
     onPayloadLoaded: (payload: SavePayload) => void,
     onCameraFollowChanged: (follow: boolean) => void
@@ -80,46 +80,22 @@ export class UIManager {
     initResourceGuide();
     this.toastManager.init();
     this.inspectionCard.init();
-    renderDockArt();
-
-    const stall = document.querySelector<HTMLCanvasElement>('[data-ui-art="market"]')?.getContext('2d');
-    if (stall) drawMerchantStall(stall, 62, 89, {}, { scale: .96, shadow: false });
-
-    const bench = document.querySelector<HTMLCanvasElement>('[data-ui-art="workbench"]')?.getContext('2d');
-    const drawWorkshopArt = () => {
-      if (!bench) return;
-      bench.clearRect(0, 0, bench.canvas.width, bench.canvas.height);
-      drawWarehouse(bench, 62, 89, {}, { scale: .96, shadow: false });
-    };
-    drawWorkshopArt();
-    const drawWarehousePreviews = () => {
-      for (const art of ['classic', 'illustrated'] satisfies WarehouseArt[]) {
-        const preview = document.querySelector<HTMLCanvasElement>(`[data-warehouse-preview="${art}"]`)?.getContext('2d');
-        if (!preview) continue;
-        preview.clearRect(0, 0, preview.canvas.width, preview.canvas.height);
-        drawWarehouse(preview, 64, 94, {}, { art });
-      }
-    };
-    drawWarehousePreviews();
-    onWarehouseIllustrationLoad(() => {
-      drawWorkshopArt();
-      drawWarehousePreviews();
-    });
-
-    const airship = document.querySelector<HTMLCanvasElement>('[data-ui-art="airship"]')?.getContext('2d');
-    if (airship) {
-      airship.save();
-      airship.translate(64, 57);
-      airship.scale(.95, .95);
-      paintAirship(airship, 0);
-      airship.restore();
-    }
+    let artReady = false;
 
     // 1. Tela Inicial
     const btnStart = document.getElementById('btnStartGame');
     if (btnStart) {
       btnStart.addEventListener('click', () => {
-        onStartGame();
+        const error = document.getElementById('gameStartError');
+        if (!onStartGame()) {
+          error?.removeAttribute('hidden');
+          return;
+        }
+        error?.setAttribute('hidden', '');
+        if (!artReady) {
+          this.initHudArt();
+          artReady = true;
+        }
         const title = document.getElementById('titleScreen');
         if (title) {
           title.inert = true;
@@ -212,7 +188,7 @@ export class UIManager {
 
     // 6. Inicializa Modais Especializados
     this.transferModal.init(getState, getPlayer, () => this.audioManager.settings, onPayloadLoaded);
-    this.settingsModal.init(onResetConfirmed, drawWorkshopArt, onCameraFollowChanged);
+    this.settingsModal.init(onResetConfirmed, () => this.drawWorkshopArt(), onCameraFollowChanged);
 
     // 7. Eventos do EventBus
     this.eventBus.on('ui:toast', (data: { message?: string }) => {
@@ -254,6 +230,41 @@ export class UIManager {
         setTimeout(() => { ind.style.opacity = '0'; }, 1700);
       }
     });
+  }
+
+  private initHudArt(): void {
+    renderDockArt();
+
+    const stall = document.querySelector<HTMLCanvasElement>('[data-ui-art="market"]')?.getContext('2d');
+    if (stall) drawMerchantStall(stall, 62, 89, {}, { scale: .96, shadow: false });
+
+    const airship = document.querySelector<HTMLCanvasElement>('[data-ui-art="airship"]')?.getContext('2d');
+    if (airship) {
+      airship.save();
+      airship.translate(64, 57);
+      airship.scale(.95, .95);
+      paintAirship(airship, 0);
+      airship.restore();
+    }
+
+    const drawWarehouses = () => {
+      this.drawWorkshopArt();
+      for (const art of ['classic', 'illustrated'] satisfies WarehouseArt[]) {
+        const preview = document.querySelector<HTMLCanvasElement>(`[data-warehouse-preview="${art}"]`)?.getContext('2d');
+        if (!preview) continue;
+        preview.clearRect(0, 0, preview.canvas.width, preview.canvas.height);
+        drawWarehouse(preview, 64, 94, {}, { art });
+      }
+    };
+    drawWarehouses();
+    onWarehouseIllustrationLoad(drawWarehouses);
+  }
+
+  private drawWorkshopArt(): void {
+    const bench = document.querySelector<HTMLCanvasElement>('[data-ui-art="workbench"]')?.getContext('2d');
+    if (!bench) return;
+    bench.clearRect(0, 0, bench.canvas.width, bench.canvas.height);
+    drawWarehouse(bench, 62, 89, {}, { scale: .96, shadow: false });
   }
 
   showTitle(): void {

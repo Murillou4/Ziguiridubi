@@ -1,5 +1,46 @@
 import { expect, test } from '@playwright/test';
 
+test('mantém o menu visível quando o navegador recusa o canvas', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'A abertura estática protege o menu móvel.');
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+      if (this.id === 'gameCanvas') {
+        this.dataset.contextRequested = '';
+        if (this.dataset.allowContext !== 'true') return null;
+      }
+      return Reflect.apply(getContext, this, args);
+    } as typeof getContext;
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const canvas = page.locator('#gameCanvas');
+  const start = page.locator('#btnStartGame');
+  await expect(start).toBeEnabled();
+  await expect(canvas).toBeHidden();
+  expect(await canvas.getAttribute('data-context-requested')).toBeNull();
+
+  await start.tap();
+  await expect(page.locator('#gameStartError')).toBeVisible();
+  await expect(page.locator('#titleScreen')).toBeVisible();
+  await expect(page.locator('#gameBackdrop')).toBeVisible();
+  await expect(canvas).toBeHidden();
+
+  await canvas.evaluate(element => element.setAttribute('data-allow-context', 'true'));
+  await start.tap();
+  await expect(canvas).toBeVisible();
+  await expect(page.locator('#gameStartError')).toBeHidden();
+  await expect(page.locator('#titleScreen')).toBeHidden();
+});
+
+test('exibe o menu e a opção de recarregar quando o jogo não baixa', async ({ page }) => {
+  await page.route(/\/(?:src\/main\.ts|assets\/game-[\w-]+\.js)(?:\?.*)?$/, route => route.abort());
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Ziguiridubi' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Recarregar a página' })).toBeVisible();
+  await expect(page.locator('#gameBackdrop')).toBeVisible();
+  await expect(page.locator('#gameCanvas')).toBeHidden();
+});
+
 for (const hour of [12, 0]) {
   test(`mantém o fundo estável ao abrir e redimensionar às ${hour}h`, async ({ page, isMobile }) => {
     const errors: string[] = [];

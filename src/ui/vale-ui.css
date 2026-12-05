@@ -1,3 +1,11 @@
+@font-face {
+  font-family: 'Source Sans 3';
+  src: url('./assets/source-sans-3-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 :root {
   --vale-copy: 'Source Sans 3', system-ui, sans-serif;
   --vale-display: Georgia, serif;

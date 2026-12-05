@@ -37,7 +37,7 @@ const INTERACTION_PROMPT_DELAY = 0.22;
 
 export class CanvasRenderer {
   public canvas: HTMLCanvasElement;
-  public ctx: CanvasRenderingContext2D;
+  private context: CanvasRenderingContext2D | null = null;
   public width: number = 0;
   public height: number = 0;
   public dpr: number = 1;
@@ -50,7 +50,7 @@ export class CanvasRenderer {
   private interactionPromptSince = 0;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly view: ViewRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
-  private readonly sceneLighting = new SceneLighting();
+  private sceneLighting?: SceneLighting;
   public worldRenderer: WorldRenderer;
   public resourceRenderer: ResourceRenderer;
   public buildingRenderer: BuildingRenderer;
@@ -60,8 +60,6 @@ export class CanvasRenderer {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false })!;
-
     this.camera = new Camera();
     this.worldRenderer = new WorldRenderer();
     this.resourceRenderer = new ResourceRenderer();
@@ -91,12 +89,23 @@ export class CanvasRenderer {
     this.canvas.toggleAttribute('data-frame-pending', true);
   }
 
-  private prepareFrame(): boolean {
-    if (this.contextLost) return false;
-    if (!this.resizePending) return true;
+  openContext(): CanvasRenderingContext2D | null {
+    if (this.contextLost) return null;
+    return this.context ??= this.canvas.getContext('2d', { alpha: false });
+  }
+
+  get ctx(): CanvasRenderingContext2D {
+    const context = this.openContext();
+    if (!context) throw new Error('Canvas 2D indisponível.');
+    return context;
+  }
+
+  private prepareFrame(): CanvasRenderingContext2D | null {
+    const ctx = this.openContext();
+    if (!ctx || !this.resizePending) return ctx;
 
     const { clientWidth, clientHeight } = this.canvas;
-    if (!clientWidth || !clientHeight) return false;
+    if (!clientWidth || !clientHeight) return null;
     this.width = clientWidth;
     this.height = clientHeight;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -104,9 +113,9 @@ export class CanvasRenderer {
     const pixelHeight = Math.max(1, Math.floor(this.height * this.dpr));
     if (this.canvas.width !== pixelWidth) this.canvas.width = pixelWidth;
     if (this.canvas.height !== pixelHeight) this.canvas.height = pixelHeight;
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.resizePending = false;
-    return true;
+    return ctx;
   }
 
   render(
@@ -126,9 +135,8 @@ export class CanvasRenderer {
     enemies: readonly EnemyEntity[] = [],
     storm?: StormDefenseSystem
   ): void {
-    if (!this.prepareFrame()) return;
-
-    const ctx = this.ctx;
+    const ctx = this.prepareFrame();
+    if (!ctx) return;
     const w = this.width;
     const h = this.height;
     const weather = realTime?.weather;
@@ -244,7 +252,7 @@ export class CanvasRenderer {
     this.buildingRenderer.renderAirshipFlight(ctx, state, worldTime, view);
 
     const lighting = realTime?.lighting;
-    if (lighting) this.sceneLighting.render(ctx, view, lighting, lanternLight, state, worldSystem.nodes);
+    if (lighting) (this.sceneLighting ??= new SceneLighting()).render(ctx, view, lighting, lanternLight, state, worldSystem.nodes);
 
     // 11b. Borboletas, vaga-lumes e pétalas à deriva
     this.worldRenderer.renderAmbient(ctx, worldSystem.islands, state, worldTime, view, realTime?.lighting);
@@ -297,6 +305,11 @@ export class CanvasRenderer {
         this.buildingRenderer.renderInteractionLabel(ctx, x, footY - 38 * this.camera.zoom - 10, label, w);
       }
     }
-    this.canvas.removeAttribute('data-frame-pending');
+    if (this.canvas.hasAttribute('data-frame-pending')) {
+      this.canvas.removeAttribute('data-frame-pending');
+      if (showGuides && (document.activeElement === document.body || document.activeElement?.id === 'btnStartGame')) {
+        this.canvas.focus({ preventScroll: true });
+      }
+    }
   }
 }

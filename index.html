@@ -3,10 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="color-scheme" content="only light" />
   <title>Ziguiridubi — Jogo de Progressão Ativa</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/src/ui/title-screen.css">
   <link rel="stylesheet" href="/src/ui/vale-ui.css">
   <link rel="stylesheet" href="/src/ui/merchant.css">
@@ -45,6 +43,7 @@
       height: 100dvh;
       touch-action: none;
     }
+    canvas#gameCanvas[data-frame-pending] { visibility: hidden; }
 
     @keyframes modalPop {
       from { opacity: .68; transform: translateY(6px); }
@@ -95,6 +94,18 @@
 
   </style>
   <link rel="stylesheet" href="/src/ui/game-utilities.css">
+  <script>
+    window.addEventListener('error', (event) => {
+      if (event.target instanceof HTMLScriptElement && event.target.type === 'module') {
+        const showStartError = () => document.getElementById('gameStartError')?.removeAttribute('hidden');
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', showStartError, { once: true });
+        } else {
+          showStartError();
+        }
+      }
+    }, true);
+  </script>
 </head>
 <body class="relative w-full h-full overflow-hidden">
 
@@ -109,6 +120,8 @@
         <button id="btnStartGame" type="button" class="title-start">
           <span id="btnStartLabel">Iniciar jornada</span><span class="title-start-arrow" aria-hidden="true"></span>
         </button>
+        <p id="gameStartError" class="title-start-error" role="status" hidden>Não foi possível iniciar o jogo. <a href="./">Recarregar a página</a></p>
+        <noscript><p class="title-start-error">Ative o JavaScript para jogar Ziguiridubi.</p></noscript>
         <div data-account-panel class="account-panel title-account" hidden></div>
       </div>
     </div>

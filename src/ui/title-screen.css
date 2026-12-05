@@ -70,6 +70,14 @@
 .title-start:active { transform: translateY(2px); box-shadow: 0 1px #291f15; }
 .title-start:focus-visible { outline: 2px solid var(--title-cream); outline-offset: 5px; }
 
+.title-start-error {
+  margin: 0;
+  padding: .55rem .75rem;
+  background: var(--vale-paper);
+  color: var(--vale-ink);
+}
+.title-start-error a { text-decoration: underline; }
+
 @media (max-width: 480px) {
   .title-layout { background: linear-gradient(0deg, #302319d0, #33231740 31%, transparent 55%); }
   .title-layout h1 { font-size: clamp(2rem, 12.2vw, 4.5rem); }
@@ -86,4 +94,9 @@
   letter-spacing: -.035em;
   text-shadow: 0 2px #4b2f18;
   filter: drop-shadow(0 4px 0 #4b2f1877);
+}
+
+@media (any-pointer: coarse) {
+  .title-screen { transition: none; }
+  .title-layout h1 { filter: none; }
 }

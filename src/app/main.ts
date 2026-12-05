@@ -7,7 +7,12 @@ declare global {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  const app = createGame('gameCanvas');
-  app.init();
-  window.gameApp = app;
+  try {
+    const app = createGame('gameCanvas');
+    app.init();
+    window.gameApp = app;
+  } catch (error) {
+    document.getElementById('gameStartError')?.removeAttribute('hidden');
+    console.error(error);
+  }
 });

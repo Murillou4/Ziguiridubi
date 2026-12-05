@@ -195,11 +195,7 @@ export class GameApp {
       window.addEventListener('focus', () => {
         this.clock.syncRealTime(new Date(), false);
         audio.resumeIfNeeded?.();
-        this.services.ui?.refreshAll?.(
-          () => this.state,
-          () => this.player,
-          () => this.getStats()
-        );
+        this.refreshUI();
       });
     }
 
@@ -211,11 +207,7 @@ export class GameApp {
           this.clock.syncRealTime(new Date(), true);
           this.resumedSinceRender = true;
           audio.resumeIfNeeded?.();
-          this.services.ui?.refreshAll?.(
-            () => this.state,
-            () => this.player,
-            () => this.getStats()
-          );
+          this.refreshUI();
         }
       });
     }
@@ -252,6 +244,7 @@ export class GameApp {
       () => this.player,
       () => this.getStats(),
       () => {
+        if (!renderer.openContext()) return false;
         audio.init();
         audio.playUpgrade();
         renderer.camera.zoom = 1;
@@ -259,7 +252,8 @@ export class GameApp {
         this.isPlaying = true;
         this.loop.setFrameRateListener(fps => ui.hudView.updateFrameRate(fps));
         onlinePlayers.setPlaying(true);
-        ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
+        this.refreshUI();
+        return true;
       },
       () => this.resetGame(),
       payload => this.applySavePayload(payload),
@@ -269,7 +263,7 @@ export class GameApp {
       }
     );
 
-    ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
+    this.refreshUI();
     const accounts = new AccountFlow(saveService, {
       checkpoint: () => {
         if (this.isPlaying) saveService.save(this.state, this.player, audio.settings);
@@ -302,7 +296,7 @@ export class GameApp {
   }
 
   applySavePayload(payload: SavePayload, persist = true): void {
-    const { audio, droneSystem, saveService, ui, gatheringSystem, worldSystem } = this.services;
+    const { audio, droneSystem, saveService, gatheringSystem, worldSystem } = this.services;
 
     if (payload.state.worldSeed !== undefined || this.state.worldSeed !== undefined) {
       worldSystem.initNodes(payload.state.worldSeed, payload.state.worldLayout);
@@ -339,7 +333,7 @@ export class GameApp {
     droneSystem.drones = [];
     droneSystem.syncDrones(this.state);
     if (persist) saveService.save(this.state, this.player, audio.settings, false);
-    ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
+    this.refreshUI();
   }
 
   resetGame(): void {
@@ -365,9 +359,14 @@ export class GameApp {
     droneSystem.syncDrones(this.state);
 
     saveService.save(this.state, this.player, audio.settings, false);
-    ui.refreshAll(() => this.state, () => this.player, () => this.getStats());
+    this.refreshUI();
     ui.closeAllModals();
     eventBus.emit('ui:toast', { message: 'Nova jornada iniciada na Clareira do Vale!' });
+  }
+
+  private refreshUI(): void {
+    if (!this.isPlaying && this.touchDisplay?.matches) return;
+    this.services.ui?.refreshAll?.(() => this.state, () => this.player, () => this.getStats());
   }
 
   beginAscension(selected: readonly string[]): boolean {
