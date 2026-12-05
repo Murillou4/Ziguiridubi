@@ -104,3 +104,15 @@ No Chromium headless com rasterização por software, o zoom 0,25× foi de **44,
 Em um diagnóstico noturno separado, a cena registrou **37,3 FPS**. Omitir apenas o terreno durante a amostra elevou a marca a **53,9 FPS**. Omitir todo o desenho do Canvas chegou aos **60,0 FPS** de referência. Os dois cortes foram temporários e serviram para atribuir o custo no perfil por software.
 
 O build e os 187 testes unitários passaram. Os testes de navegador selecionados tiveram 14 aprovações e dois casos exclusivos do perfil complementar. Na comparação do último ajuste de terreno, quatro das seis capturas foram idênticas. Nas duas restantes, as diferenças ficaram na área ocupada por uma borboleta em movimento.
+
+## Capacidade de desenho sem limite de quadros
+
+O modo `--uncapped` mede o intervalo entre retornos do renderizador Canvas, com o limitador de quadros do Chromium desativado. A referência é **120 FPS** e **8,33 ms por quadro**. A média mede a capacidade de desenho e o p95 mostra a regularidade. O trace de composição é uma medição separada.
+
+```bash
+node scripts/benchmark-fps.mjs --uncapped --headed --channel chrome --scenarios advanced-night --zooms 0.25 --seconds 8 --warmup 2 --runs 3
+```
+
+O terreno reaproveita o desenho de ornamentos estáticos em um cache com limite de pixels, usando a escala do quadro. A ordem de pintura, a transparência das ilhas e a ocupação dos recursos continuam valendo. Grama, juncos e flores continuam animados. Quando cabe uma camada só, terreno e ornamentos estáticos são pintados juntos. O zoom que excede o limite do cache usa os caminhos vetoriais. O recorte da vegetação é dispensado quando seus limites completos de animação cabem na ilha com margem para a suavização de bordas. Essa verificação é feita por superfície e reaproveitada quando recursos reaparecem.
+
+Na GTX 1050 Ti, a noite avançada em zoom 0,25× saiu de **101–104 para 123–130 FPS** de desenho nas amostras comparáveis. O p95 final ficou em **13,5–13,7 ms**, acima do orçamento de 8,33 ms. Na rasterização por software, a mesma cena chegou a **35 FPS** na rodada final.

@@ -907,6 +907,34 @@ export function updateIslandFauna(
 // ============================================================================
 // Peças de desenho do terreno
 // ============================================================================
+let pointedFlower: Path2D | undefined;
+let stackedFlower: Path2D | undefined;
+
+function createPointedFlower(): Path2D {
+  const w = 3.2;
+  const path = new Path2D();
+  path.moveTo(-w, -1);
+  path.lineTo(-w * 0.5, -4.6);
+  path.lineTo(0, -1.8);
+  path.lineTo(w * 0.5, -4.6);
+  path.lineTo(w, -1);
+  path.quadraticCurveTo(w, 3.6, 0, 3.8);
+  path.quadraticCurveTo(-w, 3.6, -w, -1);
+  path.closePath();
+  return path;
+}
+
+function createStackedFlower(): Path2D {
+  const path = new Path2D();
+  for (let i = 0; i < 4; i++) {
+    const rx = 1.6 + i * 0.65;
+    const y = i * 3.3 - 5.5;
+    path.moveTo(rx, y);
+    path.ellipse(0, y, rx, 1.8, 0, 0, TAU);
+  }
+  return path;
+}
+
 function drawFlower(ctx: CanvasRenderingContext2D, f: Flower, t: number, pal: Palette, bend: number): void {
   const sway = Math.sin(t * 1.4 + f.ph) * 1.5 + Math.sin(t * 0.8 + f.x * 0.01) * 1.1 + bend;
   const hx = f.x + sway;
@@ -955,27 +983,10 @@ function drawFlower(ctx: CanvasRenderingContext2D, f: Flower, t: number, pal: Pa
     ctx.moveTo(r, -1.8);
     ctx.arc(0, -1.8, r, 0, TAU);
     ctx.fill();
-  } else if (f.kind === 2) {
-    const w = 3.2 * pulse;
-    ctx.beginPath();
-    ctx.moveTo(-w, -1);
-    ctx.lineTo(-w * 0.5, -4.6);
-    ctx.lineTo(0, -1.8);
-    ctx.lineTo(w * 0.5, -4.6);
-    ctx.lineTo(w, -1);
-    ctx.quadraticCurveTo(w, 3.6, 0, 3.8);
-    ctx.quadraticCurveTo(-w, 3.6, -w, -1);
-    ctx.closePath();
-    ctx.fill();
   } else {
-    ctx.beginPath();
-    for (let i = 0; i < 4; i++) {
-      const rx = (1.6 + i * 0.65) * pulse;
-      const y = i * 3.3 - 5.5;
-      ctx.moveTo(rx, y);
-      ctx.ellipse(0, y, rx, 1.8, 0, 0, TAU);
-    }
-    ctx.fill();
+    const shape = f.kind === 2 ? (pointedFlower ??= createPointedFlower()) : (stackedFlower ??= createStackedFlower());
+    ctx.scale(pulse, 1);
+    ctx.fill(shape);
   }
   ctx.restore();
 }
@@ -988,7 +999,11 @@ interface AccentGeometry {
   rim?: Path2D;
 }
 
-const accentGeometry = new WeakMap<Accent, AccentGeometry>();
+interface StaticAccent extends AccentGeometry {
+  shadow: Path2D;
+}
+
+const staticAccents = new WeakMap<Accent, StaticAccent>();
 let accentShadow: Path2D | undefined;
 
 function buildAccentGeometry(a: Accent): AccentGeometry {
@@ -1064,50 +1079,68 @@ function buildAccentGeometry(a: Accent): AccentGeometry {
 }
 
 function drawAccent(ctx: CanvasRenderingContext2D, a: Accent, t: number): void {
-  ctx.save();
-  ctx.translate(a.x, a.y);
-  ctx.scale(a.variant < 0.5 ? a.size : -a.size, a.size);
-  ctx.fillStyle = 'rgba(19,39,34,0.23)';
-  ctx.fill(accentShadow ??= ellipsePath(0, 2, 19, 6));
-
-  if (a.kind === 'reeds') {
-    ctx.strokeStyle = '#52775b';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    const sway = Math.sin(t * 1.7 + a.x * 0.04) * 3;
-    for (let i = 0; i < 5; i++) {
-      const tip = -7 + i * 5 + sway;
-      const height = 11 + (i % 3) * 6 + a.variant * 5;
-      ctx.moveTo((i - 2) * 3, 2);
-      ctx.quadraticCurveTo((i - 2) * 3, -height * 0.65, tip, -height);
-    }
-    ctx.stroke();
-    ctx.strokeStyle = '#c6bc85';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (let i = 1; i < 5; i++) {
-      const tip = -7 + i * 5 + sway;
-      const height = 11 + (i % 3) * 6 + a.variant * 5;
-      ctx.moveTo(tip - 2, -height + 4);
-      ctx.lineTo(tip + 1, -height - 3);
-    }
-    ctx.stroke();
-  } else {
-    let geometry = accentGeometry.get(a);
+  const shadow = accentShadow ??= ellipsePath(0, 2, 19, 6);
+  const scaleX = a.variant < 0.5 ? a.size : -a.size;
+  if (a.kind !== 'reeds') {
+    let geometry = staticAccents.get(a);
     if (!geometry) {
-      geometry = buildAccentGeometry(a);
-      accentGeometry.set(a, geometry);
+      const local = buildAccentGeometry(a);
+      const placement = { a: scaleX, d: a.size, e: a.x, f: a.y };
+      const placed = (path: Path2D) => {
+        const result = new Path2D();
+        result.addPath(path, placement);
+        return result;
+      };
+      geometry = {
+        shadow: placed(shadow),
+        body: placed(local.body),
+        bodyColor: local.bodyColor,
+        details: placed(local.details),
+        detailsColor: local.detailsColor,
+        rim: local.rim && placed(local.rim)
+      };
+      staticAccents.set(a, geometry);
     }
+    ctx.fillStyle = 'rgba(19,39,34,0.23)';
+    ctx.fill(geometry.shadow);
     ctx.fillStyle = geometry.bodyColor;
     ctx.fill(geometry.body);
     ctx.fillStyle = geometry.detailsColor;
     ctx.fill(geometry.details);
     if (geometry.rim) {
       ctx.strokeStyle = '#b37f61';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.5 * a.size;
       ctx.stroke(geometry.rim);
     }
+    return;
   }
+
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.scale(scaleX, a.size);
+  ctx.fillStyle = 'rgba(19,39,34,0.23)';
+  ctx.fill(shadow);
+  ctx.strokeStyle = '#52775b';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  const sway = Math.sin(t * 1.7 + a.x * 0.04) * 3;
+  for (let i = 0; i < 5; i++) {
+    const tip = -7 + i * 5 + sway;
+    const height = 11 + (i % 3) * 6 + a.variant * 5;
+    ctx.moveTo((i - 2) * 3, 2);
+    ctx.quadraticCurveTo((i - 2) * 3, -height * 0.65, tip, -height);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = '#c6bc85';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 1; i < 5; i++) {
+    const tip = -7 + i * 5 + sway;
+    const height = 11 + (i % 3) * 6 + a.variant * 5;
+    ctx.moveTo(tip - 2, -height + 4);
+    ctx.lineTo(tip + 1, -height - 3);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -1267,12 +1300,58 @@ function ellipsePath(x: number, y: number, rx: number, ry: number): Path2D {
 
 interface TerrainLayer {
   canvas: HTMLCanvasElement;
+  accents?: HTMLCanvasElement;
+  accentsInGround: boolean;
   scale: number;
   alpha: number;
   ground: GroundDecor;
 }
 
 const terrainLayers = new WeakMap<IslandDef, TerrainLayer>();
+const MAX_ACCENT_CACHE_PIXELS = 260_000;
+const vegetationInsideSurface = new WeakMap<Path2D, boolean>();
+
+function canDrawVegetationWithoutClip(
+  ctx: CanvasRenderingContext2D, surface: Path2D, decor: Decor
+): boolean {
+  const cached = vegetationInsideSurface.get(surface);
+  if (cached !== undefined) return cached;
+
+  // The rounded island surface is convex. Include two physical pixels at minimum zoom.
+  const padding = 8;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const inside = (left: number, top: number, right: number, bottom: number) =>
+    ctx.isPointInPath(surface, left - padding, top - padding) &&
+    ctx.isPointInPath(surface, left - padding, bottom + padding) &&
+    ctx.isPointInPath(surface, right + padding, top - padding) &&
+    ctx.isPointInPath(surface, right + padding, bottom + padding);
+  const insideRadius = (x: number, y: number, radius: number) => inside(x - radius, y - radius, x + radius, y + radius);
+
+  // Resource footprints only remove decor, so a respawn cannot invalidate these bounds.
+  const fits = decor.tufts.every(group => group.every(tuft => {
+    // The wave contributes at most 2.4 and the player's bend at most 8 before height scaling.
+    const sway = 1.04 * tuft.h;
+    let left = tuft.x;
+    let top = tuft.y;
+    let right = tuft.x;
+    for (const blade of tuft.blades) {
+      left = Math.min(left, blade.startX, blade.controlX - sway * blade.controlSway, blade.endX - sway);
+      top = Math.min(top, blade.controlY, blade.endY);
+      right = Math.max(right, blade.startX, blade.controlX + sway * blade.controlSway, blade.endX + sway);
+    }
+    return inside(left - 1, top - 1, right + 1, tuft.y + 1);
+  })) && decor.flowers.every(f => {
+    const width = 9 + 6 * f.size;
+    const head = 8 * f.size;
+    return inside(f.x - width, f.y - f.h - head, f.x + width, Math.max(f.y + 1, f.y - f.h + 2 + head));
+  }) && decor.accents.every(a => inside(a.x - 26 * a.size, a.y - 34 * a.size, a.x + 26 * a.size, a.y + 9 * a.size)) &&
+    decor.mushrooms.every(m => insideRadius(m.x, m.y, 3 * m.r)) &&
+    decor.glints.every(g => insideRadius(g.x, g.y, 1.1 * g.r + 0.5));
+  ctx.restore();
+  vegetationInsideSurface.set(surface, fits);
+  return fits;
+}
 
 function drawStaticGround(
   ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, pebbles: readonly Pebble[], view?: ViewRect
@@ -1303,7 +1382,7 @@ function drawStaticGround(
 
 function drawGroundLayer(
   ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, ground: GroundDecor, view: ViewRect | undefined, scale: number
-): void {
+): TerrainLayer | undefined {
   if (!scale || scale * scale * isl.w * isl.h > 1_100_000) {
     drawStaticGround(ctx, isl, d, ground.pebbles, view);
     return;
@@ -1320,13 +1399,32 @@ function drawGroundLayer(
     raster.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
     raster.globalAlpha = alpha;
     drawStaticGround(raster, isl, d, ground.pebbles);
-    layer = { canvas, scale, alpha, ground };
+    let accents: HTMLCanvasElement | undefined;
+    let accentsInGround = false;
+    if (canvas.width * canvas.height <= MAX_ACCENT_CACHE_PIXELS && ground.accents.length &&
+      ground.accents.every(accent => accent.kind !== 'reeds')) {
+      // The accents must stay above any grass that is drawn separately.
+      accentsInGround = ground.tufts.every(group => group.length === 0);
+      let paint = raster;
+      if (!accentsInGround) {
+        accents = layer?.accents ?? document.createElement('canvas');
+        accents.width = canvas.width;
+        accents.height = canvas.height;
+        paint = accents.getContext('2d')!;
+        paint.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+        paint.globalAlpha = alpha;
+      }
+      paint.lineCap = 'round';
+      for (const accent of ground.accents) drawAccent(paint, accent, 0);
+    }
+    layer = { canvas, accents, accentsInGround, scale, alpha, ground };
     terrainLayers.set(isl, layer);
   }
   const { canvas } = layer;
   ctx.globalAlpha = 1;
   ctx.drawImage(canvas, left, top, canvas.width / scale, canvas.height / scale);
   ctx.globalAlpha = alpha;
+  return layer;
 }
 
 export function drawIslandGround(
@@ -1345,10 +1443,16 @@ export function drawIslandGround(
   const baseAlpha = ctx.globalAlpha;
   const daylight = lighting?.daylight ?? 1;
   const ground = getClearGround(isl, d, nodes);
+  const surface = getIslandSurfacePath(isl);
+  const vegetationNeedsClip = rasterScale < .25 || !canDrawVegetationWithoutClip(ctx, surface, d);
 
   ctx.save();
-  ctx.clip(getIslandSurfacePath(isl));
-  drawGroundLayer(ctx, isl, d, ground, view, rasterScale);
+  ctx.clip(surface);
+  const layer = drawGroundLayer(ctx, isl, d, ground, view, rasterScale);
+  if (!vegetationNeedsClip) {
+    ctx.restore();
+    ctx.save();
+  }
 
   ctx.lineCap = 'round';
   // The per-tuft phases never change; expand sin(time + phase) once for each wave.
@@ -1358,6 +1462,7 @@ export function drawIslandGround(
   const rippleCos = Math.cos(t * 2.3) * .6;
   for (let k = 0; k < 3; k++) {
     const arr = ground.tufts[k];
+    if (arr.length === 0) continue;
     ctx.beginPath();
     for (let i = 0; i < arr.length; i++) {
       const g = arr[i];
@@ -1375,9 +1480,16 @@ export function drawIslandGround(
     ctx.stroke();
   }
 
-  for (const a of ground.accents) {
-    if (!inView(view, a.x, a.y, 46)) continue;
-    drawAccent(ctx, a, t);
+  if (layer?.accents) {
+    const { accents, scale } = layer;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(accents, isl.x - isl.w / 2, isl.y - isl.h / 2, accents.width / scale, accents.height / scale);
+    ctx.globalAlpha = baseAlpha;
+  } else if (!layer?.accentsInGround) {
+    for (const a of ground.accents) {
+      if (!inView(view, a.x, a.y, 46)) continue;
+      drawAccent(ctx, a, t);
+    }
   }
   for (const m of ground.mushrooms) {
     if (!inView(view, m.x, m.y, 20)) continue;
@@ -1411,6 +1523,7 @@ export function drawIslandGround(
 
   // Sombras suaves de nuvens durante o dia/crepúsculo
   if (daylight > 0.18) {
+    if (!vegetationNeedsClip) ctx.clip(surface);
     const left = isl.x - isl.w / 2;
     const top = isl.y - isl.h / 2;
     ctx.fillStyle = `rgba(10,34,26,${(0.04 * daylight).toFixed(4)})`;

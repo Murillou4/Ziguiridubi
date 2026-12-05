@@ -15,6 +15,7 @@ const scenarios = {
   'advanced-storm': { advanced: true, hour: 0, storm: true }
 };
 const fixedDate = '2026-12-04T15:00:00.000Z';
+const defaultThroughputTarget = 120;
 
 const { values: args } = parseArgs({
   options: {
@@ -31,6 +32,7 @@ const { values: args } = parseArgs({
     hz: { type: 'string' },
     channel: { type: 'string' },
     headed: { type: 'boolean' },
+    uncapped: { type: 'boolean' },
     profile: { type: 'boolean' },
     'trace-dir': { type: 'string' },
     'snapshot-dir': { type: 'string' },
@@ -178,12 +180,14 @@ async function saveSnapshots(page, directory, label, motion) {
   }
 }
 
-async function sampleControl(page) {
-  const intervals = await page.evaluate(() => new Promise(resolve => {
+async function sampleControl(page, uncapped) {
+  const intervals = await page.evaluate(uncapped => new Promise(resolve => {
     const intervals = [];
-    requestAnimationFrame(start => {
+    requestAnimationFrame(timestamp => {
+      const start = uncapped ? performance.now() : timestamp;
       let previous = start;
-      function sample(now) {
+      function sample(timestamp) {
+        const now = uncapped ? performance.now() : timestamp;
         intervals.push(now - previous);
         previous = now;
         if (now - start >= 1000) resolve(intervals);
@@ -191,9 +195,12 @@ async function sampleControl(page) {
       }
       requestAnimationFrame(sample);
     });
-  }));
+  }), uncapped);
   const summary = distribute(intervals);
-  return { ...summary, measuredHz: 1000 / summary.p50Ms };
+  const measuredHz = uncapped
+    ? intervals.length * 1000 / intervals.reduce((sum, interval) => sum + interval, 0)
+    : 1000 / summary.p50Ms;
+  return { ...summary, measuredHz };
 }
 
 async function stopTrace(cdp, file) {
@@ -213,13 +220,23 @@ async function stopTrace(cdp, file) {
   }
 }
 
-async function measure(page, { profile, motion, warmup, seconds }) {
-  return page.evaluate(async ({ profile, motion, warmup, seconds }) => {
+async function measure(page, { uncapped, profile, motion, warmup, seconds }) {
+  return page.evaluate(async ({ uncapped, profile, motion, warmup, seconds }) => {
     const app = window.gameApp;
     const { renderer, ui } = app.services;
     const timings = {};
     const reset = [];
     let recording = false;
+    let onCanvasFrame;
+    if (uncapped) {
+      const render = renderer.render;
+      renderer.render = function (...params) {
+        const result = render.apply(this, params);
+        onCanvasFrame?.(performance.now());
+        return result;
+      };
+      reset.push(() => { renderer.render = render; });
+    }
     function wrap(object, method, label) {
       const original = object?.[method];
       if (typeof original !== 'function') return;
@@ -265,18 +282,35 @@ async function measure(page, { profile, motion, warmup, seconds }) {
     try {
       await new Promise(resolve => setTimeout(resolve, warmup * 1000));
       recording = true;
-      const intervals = await new Promise(resolve => {
+      const intervals = await new Promise((resolve, reject) => {
         const samples = [];
-        requestAnimationFrame(start => {
-          let previous = start;
-          function sample(now) {
-            samples.push(now - previous);
-            previous = now;
-            if (now - start >= seconds * 1000) resolve(samples);
-            else requestAnimationFrame(sample);
+        let start;
+        let previous;
+        let sampleFrame;
+        const timeout = setTimeout(() => {
+          if (sampleFrame !== undefined) cancelAnimationFrame(sampleFrame);
+          reject(new Error('O jogo não entregou quadros para concluir a amostra.'));
+        }, (seconds + 10) * 1000);
+        function sample(now) {
+          if (start === undefined) {
+            start = previous = now;
+            return false;
           }
-          requestAnimationFrame(sample);
-        });
+          samples.push(now - previous);
+          previous = now;
+          if (now - start < seconds * 1000) return false;
+          clearTimeout(timeout);
+          resolve(samples);
+          return true;
+        }
+        if (uncapped) {
+          onCanvasFrame = sample;
+        } else {
+          function sampleAnimationFrame(now) {
+            if (!sample(now)) sampleFrame = requestAnimationFrame(sampleAnimationFrame);
+          }
+          sampleFrame = requestAnimationFrame(sampleAnimationFrame);
+        }
       });
       return {
         intervals,
@@ -300,12 +334,13 @@ async function measure(page, { profile, motion, warmup, seconds }) {
       };
     } finally {
       recording = false;
+      onCanvasFrame = undefined;
       app.loop.stop();
       if (frameId !== undefined) cancelAnimationFrame(frameId);
       app.services.input.resetInputs();
-      reset.forEach(restore => restore());
+      for (const restore of reset.reverse()) restore();
     }
-  }, { profile, motion, warmup, seconds });
+  }, { uncapped, profile, motion, warmup, seconds });
 }
 
 if (args.help) {
@@ -320,14 +355,16 @@ if (args.help) {
   --scenarios LISTA     start-day,advanced-day,advanced-night,advanced-storm ou all
   --zooms LISTA         Entre 0.25 e 3, ou all para 0.25,1,3 (padrão 1,3)
   --motions LISTA       idle,move ou all (padrão idle)
-  --hz N                Frequência de referência. A página de controle sempre é medida.
+  --hz N                Frequência de referência, ou meta no modo --uncapped (padrão 120 nesse modo)
   --headed              Abre uma janela visível para medir na tela real
   --channel CANAL       Navegador instalado, por exemplo chrome ou msedge
+  --uncapped            Retira o limite do Chromium e mede o retorno do renderizador Canvas
   --profile             Inclui tempo de JS por etapa. Execute também sem este modo.
   --trace-dir PASTA      Salva traces Chromium de composição e rasterização
   --snapshot-dir PASTA   Captura imagens nos ticks 0, 60 e 120 em uma sessão separada
 
 JSON é escrito em stdout. Por padrão é usado Chromium headless.
+O modo --uncapped conta as chamadas que retornaram do renderizador Canvas. Use o trace para verificar a composição e a apresentação.
 Exemplo: node scripts/benchmark-fps.mjs --seconds 3 --zooms 1,3 --motions all --profile`);
   process.exit(0);
 }
@@ -350,6 +387,7 @@ const settings = {
   referenceHz: args.hz === undefined ? null : number('hz', args.hz, { min: 1 }),
   headed: Boolean(args.headed),
   channel: args.channel ?? null,
+  uncapped: Boolean(args.uncapped),
   profile: Boolean(args.profile),
   trace: Boolean(args['trace-dir']),
   snapshots: Boolean(args['snapshot-dir'])
@@ -358,7 +396,9 @@ for (const directory of [args['trace-dir'], args['snapshot-dir']]) {
   if (directory) await mkdir(directory, { recursive: true });
 }
 
-const browser = await chromium.launch({ headless: !settings.headed, channel: args.channel });
+// Chromium disables begin-frame limits and GPU VSync with this switch.
+const chromiumArgs = settings.uncapped ? ['--disable-frame-rate-limit'] : [];
+const browser = await chromium.launch({ headless: !settings.headed, channel: args.channel, args: chromiumArgs });
 try {
   const cdp = await browser.newBrowserCDPSession();
   const { gpu } = await cdp.send('SystemInfo.getInfo');
@@ -370,11 +410,11 @@ try {
       const controlContext = await browser.newContext(contextOptions);
       let control;
       try {
-        control = await sampleControl(await controlContext.newPage());
+        control = await sampleControl(await controlContext.newPage(), settings.uncapped);
       } finally {
         await controlContext.close();
       }
-      const referenceHz = settings.referenceHz ?? control.measuredHz;
+      const referenceHz = settings.referenceHz ?? (settings.uncapped ? defaultThroughputTarget : control.measuredHz);
       const budgetMs = 1000 / referenceHz;
       controls.push({ profile, dpr, referenceHz, budgetMs, ...control });
 
@@ -401,18 +441,27 @@ try {
                   if (args['trace-dir']) await stopTrace(cdp, join(args['trace-dir'], `${label}.json`));
                 }
                 const { intervals, timings, ...scene } = result;
+                const summary = distribute(intervals);
                 const elapsedMs = intervals.reduce((sum, interval) => sum + interval, 0);
+                const fps = intervals.length * 1000 / elapsedMs;
                 // Count against the whole sample so a steady slower cadence cannot disappear in per-frame rounding.
                 const expectedFrames = Math.round(elapsedMs / budgetMs);
-                const estimatedMissed = Math.max(0, expectedFrames - intervals.length);
+                const estimatedMissed = settings.uncapped ? null : Math.max(0, expectedFrames - intervals.length);
                 cases.push({
                   profile, dpr, scenario, zoom, motion, run, ...scene, errors,
                   sample: {
-                    ...distribute(intervals),
+                    ...summary,
                     elapsedMs,
-                    fps: intervals.length * 1000 / elapsedMs,
+                    fps,
+                    measurement: settings.uncapped ? 'canvas-render-returns' : 'raf-callbacks',
+                    ...(settings.uncapped && {
+                      targetFps: referenceHz,
+                      targetFrameMs: budgetMs,
+                      averageMeetsTarget: fps >= referenceHz,
+                      p95MeetsTarget: summary.p95Ms <= budgetMs
+                    }),
                     estimatedMissed,
-                    estimatedMissedRate: estimatedMissed / (estimatedMissed + intervals.length)
+                    estimatedMissedRate: estimatedMissed === null ? null : estimatedMissed / (estimatedMissed + intervals.length)
                   },
                   sections: Object.fromEntries(Object.entries(timings).map(([name, samples]) =>
                     [name, { ...distribute(samples), totalMs: samples.reduce((sum, time) => sum + time, 0) }]))
@@ -438,7 +487,7 @@ try {
     }
   }
   console.log(JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     capturedAt: new Date().toISOString(),
     url: url.href,
     settings,
@@ -447,6 +496,7 @@ try {
       cpu: cpus()[0]?.model,
       logicalCores: cpus().length,
       browser: browser.version(),
+      chromiumArgs,
       glRenderer: gpu.auxAttributes?.glRenderer ?? null,
       rasterization: gpu.featureStatus?.rasterization ?? null,
       gpuCompositing: gpu.featureStatus?.gpu_compositing ?? null
