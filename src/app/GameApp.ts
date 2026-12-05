@@ -26,7 +26,6 @@ import { createDefaultAudioSettings } from '../audio/AudioSettings.ts';
  */
 export class GameApp {
   public isPlaying = false;
-  private readonly touchDisplay = typeof window === 'undefined' ? null : window.matchMedia?.('(any-pointer: coarse)');
   public state: GameState;
   public player: PlayerState;
   public clock: GameClock;
@@ -186,6 +185,9 @@ export class GameApp {
       if (data?.afterFrame) saveService.queueCheckpoint(this.state, this.player, audio.settings);
       else saveService.save(this.state, this.player, audio.settings, data?.silent ?? true);
     });
+    eventBus.on('ui:audioSettingsChanged', () => {
+      if (this.isPlaying) eventBus.emit('save:request', { silent: true });
+    });
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', () => renderer.resize());
@@ -276,6 +278,7 @@ export class GameApp {
         input.resetInputs();
         ui.closeAllModals();
         ui.inspectionCard.hide();
+        renderer.showBackdrop();
         ui.showTitle();
       },
       load: payload => {
@@ -365,7 +368,10 @@ export class GameApp {
   }
 
   private refreshUI(): void {
-    if (!this.isPlaying && this.touchDisplay?.matches) return;
+    if (!this.isPlaying) {
+      if (this.services.ui?.activeModal === 'modalSettings') this.services.ui.settingsModal.syncSliders();
+      return;
+    }
     this.services.ui?.refreshAll?.(() => this.state, () => this.player, () => this.getStats());
   }
 
@@ -405,7 +411,7 @@ export class GameApp {
 
   render(): void {
     const { renderer, worldSystem, buildingSystem, droneSystem, gatheringSystem, ui, input } = this.services;
-    if (!this.isPlaying && this.touchDisplay?.matches) {
+    if (!this.isPlaying) {
       renderer.showBackdrop();
       this.services.saveService.afterFrame();
       return;

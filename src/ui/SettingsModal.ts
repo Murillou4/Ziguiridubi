@@ -50,7 +50,7 @@ export class SettingsModal {
         this.audioManager.settings.master = val;
         this.audioManager.applyVolumes();
         this.syncSliders();
-        this.eventBus.emit('save:request', { silent: true });
+        this.eventBus.emit('ui:audioSettingsChanged');
       });
     }
 
@@ -61,7 +61,7 @@ export class SettingsModal {
         this.audioManager.settings.music = val;
         this.audioManager.applyVolumes();
         this.syncSliders();
-        this.eventBus.emit('save:request', { silent: true });
+        this.eventBus.emit('ui:audioSettingsChanged');
       });
     }
 
@@ -72,7 +72,7 @@ export class SettingsModal {
         this.audioManager.settings.sfx = val;
         this.audioManager.applyVolumes();
         this.syncSliders();
-        this.eventBus.emit('save:request', { silent: true });
+        this.eventBus.emit('ui:audioSettingsChanged');
       });
     }
 
@@ -83,7 +83,7 @@ export class SettingsModal {
         this.audioManager.settings.musicMuted = !this.audioManager.settings.musicMuted;
         this.audioManager.applyVolumes();
         this.syncSliders();
-        this.eventBus.emit('save:request', { silent: true });
+        this.eventBus.emit('ui:audioSettingsChanged');
       });
     }
 
@@ -93,7 +93,7 @@ export class SettingsModal {
         this.audioManager.settings.sfxMuted = !this.audioManager.settings.sfxMuted;
         this.audioManager.applyVolumes();
         this.syncSliders();
-        this.eventBus.emit('save:request', { silent: true });
+        this.eventBus.emit('ui:audioSettingsChanged');
       });
     }
 

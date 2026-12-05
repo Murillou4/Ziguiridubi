@@ -75,11 +75,8 @@ test('inicializa o mundo, inicia a jornada e aceita controles de teclado e mouse
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#titleScreen')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Ziguiridubi' })).toBeVisible();
-  await expect(page.locator('#gameCanvas')).toBeVisible();
-  expect(await page.locator('#gameCanvas').evaluate(canvas => {
-    const element = canvas as HTMLCanvasElement;
-    return element.width > 0 && element.height > 0 && Boolean(element.getContext('2d'));
-  })).toBe(true);
+  await expect(page.locator('#gameBackdrop')).toBeVisible();
+  await expect(page.locator('#gameCanvas')).toBeHidden();
 
   await page.screenshot({
     path: testInfo.outputPath('title-screen-desktop.png'),
@@ -89,6 +86,7 @@ test('inicializa o mundo, inicia a jornada e aceita controles de teclado e mouse
   await page.locator('#btnStartGame').click();
   await expect(page.locator('#titleScreen')).toBeHidden({ timeout: 2_000 });
   await expect(page.locator('#hudLayer')).toBeVisible();
+  await expect(page.locator('#gameCanvas')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.gameApp?.isPlaying ?? false)).toBe(true);
 
   const initialX = await page.evaluate(() => window.gameApp.player.x);

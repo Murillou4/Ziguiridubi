@@ -32,6 +32,12 @@ import { renderDockArt } from './dock-art.ts';
 export class UIManager {
   public activeModal: string | null = null;
   private modalTrigger: HTMLElement | null = null;
+  private titleModal?: {
+    dialog: HTMLDialogElement;
+    position: Comment;
+    panel: HTMLElement;
+    content: HTMLElement;
+  };
 
   public toastManager = new ToastManager();
   public inspectionCard = new WorldInspectionCard();
@@ -83,6 +89,7 @@ export class UIManager {
     let artReady = false;
 
     // 1. Tela Inicial
+    this.initTitleDialogs(getState, getPlayer, getStats);
     const btnStart = document.getElementById('btnStartGame');
     if (btnStart) {
       btnStart.addEventListener('click', () => {
@@ -109,7 +116,6 @@ export class UIManager {
           hud.classList.remove('hidden');
           hud.classList.add('flex');
         }
-        document.getElementById('gameCanvas')?.focus({ preventScroll: true });
       });
     }
 
@@ -232,6 +238,47 @@ export class UIManager {
     });
   }
 
+  private initTitleDialogs(
+    getState: () => GameState,
+    getPlayer: () => PlayerState,
+    getStats: () => DerivedStats
+  ): void {
+    const dialog = document.querySelector<HTMLDialogElement>('#titleMenuDialog');
+    if (!dialog || typeof dialog.showModal !== 'function') return;
+
+    for (const [triggerId, modalId] of [['btnTitleHelp', 'modalHowToPlay'], ['btnTitleSettings', 'modalSettings']]) {
+      const trigger = document.querySelector<HTMLButtonElement>(`#${triggerId}`);
+      const panel = document.getElementById(modalId);
+      const content = panel?.querySelector<HTMLElement>('[role="dialog"]');
+      const label = content?.getAttribute('aria-labelledby');
+      if (!trigger || !panel || !content || !label) continue;
+
+      trigger.addEventListener('click', () => {
+        if (this.activeModal) this.closeAllModals();
+        const position = document.createComment(modalId);
+        panel.replaceWith(position);
+        content.removeAttribute('role');
+        dialog.append(panel);
+        dialog.setAttribute('aria-labelledby', label);
+        this.titleModal = { dialog, position, panel, content };
+        this.openModal(modalId, getState, getPlayer, getStats, trigger);
+        dialog.showModal();
+      });
+      trigger.disabled = false;
+    }
+
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      this.closeAllModals();
+    });
+    dialog.addEventListener('close', () => {
+      if (!dialog.open && this.titleModal?.dialog === dialog) this.closeAllModals();
+    });
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog && dialog.open) this.closeAllModals();
+    });
+  }
+
   private initHudArt(): void {
     renderDockArt();
 
@@ -344,6 +391,14 @@ export class UIManager {
     const modal = document.getElementById(this.activeModal);
     modal?.classList.add('hidden');
     modal?.classList.remove('flex');
+    if (this.titleModal) {
+      const { dialog, position, panel, content } = this.titleModal;
+      this.titleModal = undefined;
+      content.setAttribute('role', 'dialog');
+      position.replaceWith(panel);
+      dialog.close();
+      dialog.removeAttribute('aria-labelledby');
+    }
   }
 
   private syncMenuState(): void {

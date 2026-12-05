@@ -34,6 +34,7 @@ export class AccountFlow {
   private panels: HTMLElement[] = [];
   private connected = false;
   private stagedSession?: CloudSaveSync;
+  private titleNeedsAttention = false;
 
   constructor(private saves: SaveService, private actions: AccountActions) {}
 
@@ -46,6 +47,7 @@ export class AccountFlow {
     this.panels = [...document.querySelectorAll<HTMLElement>('[data-account-panel]')];
     for (const panel of this.panels) {
       panel.hidden = false;
+      panel.closest('#titleAccount')?.removeAttribute('hidden');
       panel.innerHTML = `
         <strong data-account-name></strong>
         <p class="account-status" data-account-status role="status"></p>
@@ -241,7 +243,9 @@ export class AccountFlow {
 
   private paint(): void {
     const start = document.getElementById('btnStartGame') as HTMLButtonElement | null;
-    if (start) start.disabled = this.stage !== 'ready' || this.busy || Boolean(this.session?.conflict);
+    const conflict = this.session?.conflict;
+    const startBlocked = this.stage !== 'ready' || this.busy || Boolean(conflict);
+    if (start) start.disabled = startBlocked;
     const loggedIn = this.identity !== null;
     const startLabel = document.getElementById('btnStartLabel');
     if (!loggedIn && startLabel) {
@@ -249,13 +253,24 @@ export class AccountFlow {
       if (startLabel.textContent === 'Continuar jornada') startLabel.textContent = 'Continuar como visitante';
     }
     const ready = this.stage === 'ready';
-    const conflict = this.session?.conflict;
     const cloudText = conflict
       ? conflict.adminChanged
         ? 'Sua partida na nuvem foi atualizada pela administração. Use a partida da nuvem para continuar. Você pode baixar a cópia local.'
         : `Neste dispositivo: ${this.formatDate(conflict.local.timestamp)} · Na nuvem: ${this.formatDate(conflict.remote?.updatedAt)}`
       : this.status ? STATUS_TEXT[this.status] : 'Salvamento neste navegador';
     const text = this.message || cloudText;
+    const titleAccount = document.querySelector<HTMLDetailsElement>('#titleAccount');
+    const titleAccountLabel = titleAccount?.querySelector('[data-title-account-label]');
+    if (titleAccountLabel) titleAccountLabel.textContent = this.identity?.name ?? 'Conta do jogador';
+    const needAttention = this.stage === 'import' || this.stage === 'failed' || Boolean(conflict);
+    if (titleAccount && needAttention && !this.titleNeedsAttention) titleAccount.open = true;
+    this.titleNeedsAttention = needAttention;
+    const titleNotice = document.getElementById('titleAccountNotice');
+    if (titleNotice) {
+      titleNotice.hidden = !startBlocked;
+      const notice = needAttention ? 'Abra sua conta para continuar.' : this.message || 'Aguarde sua conta carregar.';
+      if (titleNotice.textContent !== notice) titleNotice.textContent = notice;
+    }
     for (const panel of this.panels) {
       panel.querySelector('[data-account-name]')!.textContent = this.identity?.name ?? 'Visitante';
       const id = panel.querySelector<HTMLElement>('[data-account-player-id]')!;

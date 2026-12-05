@@ -307,7 +307,9 @@ export class CanvasRenderer {
     }
     if (this.canvas.hasAttribute('data-frame-pending')) {
       this.canvas.removeAttribute('data-frame-pending');
-      if (showGuides && (document.activeElement === document.body || document.activeElement?.id === 'btnStartGame')) {
+      const focused = document.activeElement;
+      if (showGuides && (!focused || focused === document.body || focused === document.documentElement ||
+        focused.closest('#titleScreen'))) {
         this.canvas.focus({ preventScroll: true });
       }
     }

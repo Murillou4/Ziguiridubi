@@ -136,6 +136,8 @@ test('mantém projetos, navegação por foco e opções legíveis no recorte com
   const canvas = page.locator('#gameCanvas');
   await expect(canvas).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.locator('#resourceBar')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.locator('#btnHowToPlay')).toBeFocused();
   await page.keyboard.press('Space');
   await expect(page.locator('#modalHowToPlay')).toBeVisible();

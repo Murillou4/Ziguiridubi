@@ -44,6 +44,7 @@
       touch-action: none;
     }
     canvas#gameCanvas[data-frame-pending] { visibility: hidden; }
+    canvas#gameCanvas, #gameBackdrop { transition-property: none; }
 
     @keyframes modalPop {
       from { opacity: .68; transform: translateY(6px); }
@@ -115,16 +116,46 @@
 
   <section id="titleScreen" class="title-screen" aria-labelledby="gameTitle">
     <div class="title-layout">
-      <div class="title-actions">
-        <h1 id="gameTitle" class="font-display">Ziguiridubi</h1>
-        <button id="btnStartGame" type="button" class="title-start">
-          <span id="btnStartLabel">Iniciar jornada</span><span class="title-start-arrow" aria-hidden="true"></span>
-        </button>
+      <header class="title-bar">
+        <details id="titleAccount" class="title-profile" hidden>
+          <summary>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="3.25"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg>
+            <span data-title-account-label>Conta do jogador</span>
+            <svg class="title-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="account-panel title-account" data-account-panel hidden></div>
+        </details>
+      </header>
+      <div class="title-home">
+        <div class="title-compass" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none"><circle cx="22" cy="22" r="15" stroke="currentColor" stroke-opacity=".54"/><path d="M22 1v9m0 24v9M1 22h9m24 0h9M12 12l5 5m10 10 5 5m0-20-5 5M17 27l-5 5" stroke="currentColor" stroke-opacity=".64"/><path d="m22 5 3.5 13.5L39 22l-13.5 3.5L22 39l-3.5-13.5L5 22l13.5-3.5L22 5Z" fill="currentColor"/><path d="m22 14 1.7 6.3L30 22l-6.3 1.7L22 30l-1.7-6.3L14 22l6.3-1.7L22 14Z" fill="#234846"/></svg>
+        </div>
+        <h1 id="gameTitle">Ziguiridubi</h1>
+        <p class="title-description">Explore, construa e navegue acima das nuvens.</p>
+
+        <nav class="title-menu" aria-label="Menu principal">
+          <button id="btnStartGame" type="button" class="title-start">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 4.5 20 12 8 19.5Z"/></svg>
+            <span id="btnStartLabel">Iniciar jornada</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+          </button>
+          <div class="title-secondary">
+            <button id="btnTitleHelp" type="button" class="title-secondary-button" aria-haspopup="dialog" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 6v14m0-14C8.5 3.8 5.5 4.3 3 5v13c3-.8 6-.6 9 2 3-2.6 6-2.8 9-2V5c-2.5-.7-5.5-1.2-9 1Z"/></svg>
+              <span>Como jogar</span>
+            </button>
+            <button id="btnTitleSettings" type="button" class="title-secondary-button" aria-haspopup="dialog" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></svg>
+              <span>Opções</span>
+            </button>
+          </div>
+        </nav>
+        <p id="titleAccountNotice" class="title-account-notice" role="status" hidden></p>
         <p id="gameStartError" class="title-start-error" role="status" hidden>Não foi possível iniciar o jogo. <a href="./">Recarregar a página</a></p>
         <noscript><p class="title-start-error">Ative o JavaScript para jogar Ziguiridubi.</p></noscript>
-        <div data-account-panel class="account-panel title-account" hidden></div>
       </div>
     </div>
+    <dialog id="titleMenuDialog" class="title-menu-dialog"></dialog>
   </section>
 
   <div id="hudLayer" class="fixed inset-0 z-20 pointer-events-none hidden flex-col justify-between">
@@ -496,6 +527,9 @@
             Use <strong>WASD / Setas</strong> (ou clique no chão) para andar e <strong>Espaço / Clique</strong> para golpear árvores e rochas. Acerte quando o anel branco alinhar com o <strong>anel dourado</strong> para ganhar recursos extras!
           </p>
           <p class="ui-ink-muted leading-relaxed">
+            No celular, mova o personagem com o <strong>joystick</strong> e use os botões <strong>Golpear</strong>, <strong>Dash</strong> e <strong>Usar</strong> com o outro polegar.
+          </p>
+          <p class="ui-ink-muted leading-relaxed">
             Use a <strong>rodinha do mouse</strong> para ajustar o zoom. Desative <strong>Seguir o jogador</strong> nas opções para mover a câmera com o <strong>botão do meio</strong>. Pressione <strong>Home</strong> para centralizar a câmera no personagem.
           </p>
         </section>
@@ -531,7 +565,7 @@
 
       <div class="px-5 pb-5 flex justify-end">
         <button data-close-modal class="px-6 py-2.5 rounded-xl ui-fill-honey ui-hover-honey ui-ink font-bold text-xs cursor-pointer">
-          Voltar ao jogo
+          Fechar guia
         </button>
       </div>
     </div>

@@ -30,8 +30,8 @@ export default defineConfig({
       }
     },
     ...(process.env.ZIGUIRIDUBI_BROWSER_MATRIX ? [
-      { name: 'mobile-webkit', testMatch: '**/mobile-rendering.spec.ts', use: { ...devices['iPhone 13'] } },
-      { name: 'desktop-firefox', testMatch: '**/mobile-rendering.spec.ts', use: { ...devices['Desktop Firefox'] } }
+      { name: 'mobile-webkit', testMatch: ['**/mobile-rendering.spec.ts', '**/title-menu.spec.ts'], use: { ...devices['iPhone 13'] } },
+      { name: 'desktop-firefox', testMatch: ['**/mobile-rendering.spec.ts', '**/title-menu.spec.ts'], use: { ...devices['Desktop Firefox'] } }
     ] : [])
   ],
   webServer: testUrl ? undefined : {

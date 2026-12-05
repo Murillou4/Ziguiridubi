@@ -122,7 +122,6 @@ button { -webkit-tap-highlight-color: transparent; }
   font-family: var(--vale-numbers);
 }
 .account-actions button:disabled, #btnStartGame:disabled { opacity: .65; }
-.title-account { width: min(350px, calc(100vw - 36px)); }
 .cloud-save-status { margin-top: 4px; font-size: .66rem; color: #e5bc84; }
 
 [data-modal-backdrop] {
