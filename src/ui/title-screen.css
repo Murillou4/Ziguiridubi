@@ -1,3 +1,14 @@
+#gameBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  visibility: hidden;
+  pointer-events: none;
+  background: #26495a url('./assets/valley-title.webp') center / cover no-repeat;
+}
+
+#gameCanvas[data-frame-pending] + #gameBackdrop { visibility: visible; }
+
 .title-screen {
   --title-cream: var(--vale-ink);
   position: fixed;

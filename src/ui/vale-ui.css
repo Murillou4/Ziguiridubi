@@ -429,7 +429,6 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
 @media (pointer: coarse) {
   .project-track, .route-launch, .route-navigation select, .settings-warehouse-art select { min-height: 44px; }
   .route-risk summary { min-height: 44px; padding-block: 11px; }
-  .hud-touch-actions button { min-width: 44px; }
 }
 .route-marker { width: 8px; height: 8px; background: var(--panel-accent); transform: rotate(45deg); flex: none; }
 
@@ -771,7 +770,11 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
 
 #hudLayer {
   --hud-edge: clamp(8px, 1.4vw, 18px);
-  padding: var(--hud-edge);
+  --hud-top-edge: max(var(--hud-edge), env(safe-area-inset-top));
+  --hud-bottom-edge: max(var(--hud-edge), env(safe-area-inset-bottom));
+  height: 100dvh;
+  padding: var(--hud-top-edge) max(var(--hud-edge), env(safe-area-inset-right))
+    var(--hud-bottom-edge) max(var(--hud-edge), env(safe-area-inset-left));
   color: var(--vale-ink);
 }
 
@@ -840,12 +843,9 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
 #worldInspectionCard[data-tutorial-deposit] #wicDesc { display: none; }
 #worldInspectionCard[data-tutorial-deposit] #wicActionBtn:not(:disabled) { outline: 1px solid var(--vale-brass); }
 
-@media (pointer: coarse) {
-  #touchControls { display: flex; }
-}
-
 .hud-top {
   display: grid;
+  min-height: 0;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: start;
@@ -857,8 +857,8 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
   align-content: start;
   gap: 6px;
   padding: 2px 4px 5px 2px;
-  max-height: max(0px, calc(100vh - var(--hud-edge) - var(--resource-clearance, 12rem)));
-  max-height: max(0px, calc(100dvh - var(--hud-edge) - var(--resource-clearance, 12rem)));
+  max-height: max(0px, calc(100vh - var(--hud-top-edge) - var(--hud-bottom-edge) - var(--resource-clearance, 12rem)));
+  max-height: max(0px, calc(100dvh - var(--hud-top-edge) - var(--hud-bottom-edge) - var(--resource-clearance, 12rem)));
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -1086,7 +1086,7 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
 .hud-tool { width: 34px; height: 34px; background: var(--vale-paper); font-family: var(--vale-display); font-size: 1rem; font-weight: 700; }
 .hud-tool:hover { background: var(--vale-sand); }
 
-.hud-bottom { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.hud-bottom { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
 .hud-field-status { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; width: 100%; }
 .hud-drone-switch {
   display: grid;
@@ -1234,10 +1234,16 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
 #airshipFlightBanner .hud-meter { width: min(130px, 30vw); margin-top: 5px; }
 #btnCollectAirshipHud { border: 1px solid #788765; }
 
+#touchControls { display: none; }
+@media (any-pointer: coarse) {
+  #touchControls { display: flex; }
+  #hudLayer { --hud-bottom-edge: max(12px, env(safe-area-inset-bottom)); }
+}
+
 #touchJoystickZone {
   display: grid;
   place-items: center;
-  width: clamp(68px, 19vw, 100px);
+  width: clamp(84px, 22vw, 104px);
   aspect-ratio: 1;
   touch-action: none;
   border: 2px solid var(--vale-wood);
@@ -1252,12 +1258,22 @@ button.ui-fill-honey:enabled:hover { background: #f5cc8e; }
   border: 2px solid var(--vale-wood-dark);
   background: var(--vale-brass);
   box-shadow: 0 2px var(--vale-wood-dark);
-  transition: transform 75ms ease;
 }
-.hud-touch-actions { display: flex; align-items: center; gap: 6px; }
-.hud-touch-actions button { width: clamp(38px, 10vw, 52px); aspect-ratio: 1; font-size: .87rem; font-weight: 700; touch-action: none; }
+.hud-touch-actions { display: flex; align-items: center; gap: 8px; }
+.hud-touch-actions button {
+  inline-size: clamp(48px, 12vw, 56px);
+  block-size: clamp(48px, 12vw, 56px);
+  font-size: .87rem;
+  font-weight: 700;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hud-touch-actions #touchBtnHit { inline-size: clamp(60px, 15vw, 68px); block-size: clamp(60px, 15vw, 68px); }
 .hud-touch-actions #touchBtnInteract { font-size: .72rem; }
 .hud-touch-actions .hud-spark { width: 19px; }
+@media (max-height: 480px) and (any-pointer: coarse) {
+  #touchJoystickZone { width: 84px; }
+}
 .hud-mallet { display: block; position: relative; width: 4px; height: 19px; border-radius: 2px; background: #64462e; transform: rotate(35deg); }
 .hud-mallet::before { content: ''; position: absolute; left: -5px; right: -5px; top: 0; height: 7px; border: 1px solid #64462e; border-radius: 2px; background: #f9e4b9; }
 

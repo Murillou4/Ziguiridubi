@@ -43,6 +43,8 @@ export class CanvasRenderer {
   public dpr: number = 1;
 
   public camera: Camera;
+  private resizePending = true;
+  private contextLost = false;
   private lastFaunaTime?: number;
   private interactionPromptLabel: string | null = null;
   private interactionPromptSince = 0;
@@ -68,17 +70,43 @@ export class CanvasRenderer {
     this.droneRenderer = new DroneRenderer();
     this.effectsRenderer = new EffectsRenderer();
 
-    this.resize();
+    this.width = canvas.clientWidth;
+    this.height = canvas.clientHeight;
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    canvas.addEventListener('contextlost', () => {
+      this.contextLost = true;
+      this.showBackdrop();
+    });
+    canvas.addEventListener('contextrestored', () => {
+      this.contextLost = false;
+      this.resize();
+    });
   }
 
   resize(): void {
-    this.width = window.innerWidth;
-    this.height = window.innerHeight;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.resizePending = true;
+  }
 
-    this.canvas.width = Math.floor(this.width * this.dpr);
-    this.canvas.height = Math.floor(this.height * this.dpr);
+  showBackdrop(): void {
+    this.canvas.toggleAttribute('data-frame-pending', true);
+  }
+
+  private prepareFrame(): boolean {
+    if (this.contextLost) return false;
+    if (!this.resizePending) return true;
+
+    const { clientWidth, clientHeight } = this.canvas;
+    if (!clientWidth || !clientHeight) return false;
+    this.width = clientWidth;
+    this.height = clientHeight;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.max(1, Math.floor(this.width * this.dpr));
+    const pixelHeight = Math.max(1, Math.floor(this.height * this.dpr));
+    if (this.canvas.width !== pixelWidth) this.canvas.width = pixelWidth;
+    if (this.canvas.height !== pixelHeight) this.canvas.height = pixelHeight;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.resizePending = false;
+    return true;
   }
 
   render(
@@ -98,6 +126,8 @@ export class CanvasRenderer {
     enemies: readonly EnemyEntity[] = [],
     storm?: StormDefenseSystem
   ): void {
+    if (!this.prepareFrame()) return;
+
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
@@ -260,12 +290,13 @@ export class CanvasRenderer {
       this.interactionPromptLabel = label;
       this.interactionPromptSince = worldTime;
     }
-    if (!label || worldTime - this.interactionPromptSince < INTERACTION_PROMPT_DELAY) return;
-
-    const x = camX + player.x * this.camera.zoom;
-    const footY = camY + player.y * this.camera.zoom;
-    if (x >= 0 && x <= w && footY >= 0 && footY <= h) {
-      this.buildingRenderer.renderInteractionLabel(ctx, x, footY - 38 * this.camera.zoom - 10, label, w);
+    if (label && worldTime - this.interactionPromptSince >= INTERACTION_PROMPT_DELAY) {
+      const x = camX + player.x * this.camera.zoom;
+      const footY = camY + player.y * this.camera.zoom;
+      if (x >= 0 && x <= w && footY >= 0 && footY <= h) {
+        this.buildingRenderer.renderInteractionLabel(ctx, x, footY - 38 * this.camera.zoom - 10, label, w);
+      }
     }
+    this.canvas.removeAttribute('data-frame-pending');
   }
 }

@@ -7,6 +7,8 @@ export interface JoystickState {
   dy: number;
 }
 
+const DEAD_ZONE = .12;
+
 export class VirtualJoystick {
   public state: JoystickState = {
     active: false,
@@ -17,62 +19,57 @@ export class VirtualJoystick {
     dy: 0
   };
 
-  private zoneEl: HTMLElement | null = null;
   private knobEl: HTMLElement | null = null;
+  private radius = 1;
 
-  init(zoneId: string, knobId: string): void {
-    this.zoneEl = document.getElementById(zoneId);
-    this.knobEl = document.getElementById(knobId);
-    if (!this.zoneEl || !this.knobEl) return;
+  init(zoneId: string, knobId: string, canMove: () => boolean): void {
+    const zone = document.getElementById(zoneId);
+    const knob = document.getElementById(knobId);
+    if (!zone || !knob) return;
+    this.knobEl = knob;
 
-    this.zoneEl.addEventListener('touchstart', (e) => {
+    zone.addEventListener('touchstart', (e) => {
+      if (!canMove()) return;
       e.preventDefault();
-      const t = e.changedTouches[0];
-      const rect = this.zoneEl!.getBoundingClientRect();
+      if (this.state.active || !e.changedTouches.length) return;
+      const touch = e.changedTouches[0];
+      const rect = zone.getBoundingClientRect();
       this.state.active = true;
-      this.state.id = t.identifier;
+      this.state.id = touch.identifier;
       this.state.startX = rect.left + rect.width / 2;
       this.state.startY = rect.top + rect.height / 2;
+      this.radius = Math.max(1, (zone.clientWidth - knob.offsetWidth) / 2);
+      this.move(touch);
     }, { passive: false });
 
-    this.zoneEl.addEventListener('touchmove', (e) => {
-      e.preventDefault();
+    zone.addEventListener('touchmove', (e) => {
       if (!this.state.active) return;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (t.identifier === this.state.id) {
-          const maxR = 38;
-          let dx = t.clientX - this.state.startX;
-          let dy = t.clientY - this.state.startY;
-          const dist = Math.hypot(dx, dy);
-          if (dist > maxR) {
-            dx = (dx / dist) * maxR;
-            dy = (dy / dist) * maxR;
-          }
-          this.state.dx = dx / maxR;
-          this.state.dy = dy / maxR;
-          if (this.knobEl) {
-            this.knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
-          }
-        }
-      }
+      e.preventDefault();
+      const touch = Array.from(e.changedTouches).find(item => item.identifier === this.state.id);
+      if (touch) this.move(touch);
     }, { passive: false });
 
     const endJoy = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === this.state.id) {
-          this.state.active = false;
-          this.state.dx = 0;
-          this.state.dy = 0;
-          if (this.knobEl) {
-            this.knobEl.style.transform = 'translate(0px, 0px)';
-          }
-        }
-      }
+      if (Array.from(e.changedTouches).some(touch => touch.identifier === this.state.id)) this.reset();
     };
 
-    this.zoneEl.addEventListener('touchend', endJoy);
-    this.zoneEl.addEventListener('touchcancel', endJoy);
+    zone.addEventListener('touchend', endJoy);
+    zone.addEventListener('touchcancel', endJoy);
+  }
+
+  private move(touch: Touch): void {
+    const dx = touch.clientX - this.state.startX;
+    const dy = touch.clientY - this.state.startY;
+    const distance = Math.hypot(dx, dy);
+    const travel = Math.min(1, distance / this.radius);
+    const strength = Math.max(0, (travel - DEAD_ZONE) / (1 - DEAD_ZONE));
+    const unitX = dx / (distance || 1);
+    const unitY = dy / (distance || 1);
+    this.state.dx = unitX * strength;
+    this.state.dy = unitY * strength;
+    if (this.knobEl) {
+      this.knobEl.style.transform = `translate(${unitX * travel * this.radius}px, ${unitY * travel * this.radius}px)`;
+    }
   }
 
   reset(): void {
@@ -81,7 +78,7 @@ export class VirtualJoystick {
     this.state.dx = 0;
     this.state.dy = 0;
     if (this.knobEl) {
-      this.knobEl.style.transform = 'translate(0px, 0px)';
+      this.knobEl.style.removeProperty('transform');
     }
   }
 }

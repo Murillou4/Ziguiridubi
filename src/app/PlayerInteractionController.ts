@@ -60,7 +60,7 @@ export class PlayerInteractionController {
     }
   }
 
-  triggerSwing(target?: ResourceNode, enemy?: CombatTarget): void {
+  triggerSwing(target?: ResourceNode, enemy?: CombatTarget, direction?: { dx: number; dy: number }): void {
     const c = this.context;
     if (!c.getIsPlaying() || c.isModalOpen()) return;
 
@@ -69,7 +69,10 @@ export class PlayerInteractionController {
     const player = c.getPlayer();
     const stats = c.getStats();
 
-    if (!c.playerSystem.triggerSwing(player, stats)) return;
+    const facing = direction && !target && !enemy && Math.hypot(direction.dx, direction.dy) > .05
+      ? Math.atan2(direction.dy, direction.dx)
+      : player.facing;
+    if (!c.playerSystem.triggerSwing(player, stats, facing)) return;
 
     c.audio.playSwing();
     const combatHit = !target && c.combatSystem.swing(state, player, stats.reachRadius, stats.swingArc, enemy);

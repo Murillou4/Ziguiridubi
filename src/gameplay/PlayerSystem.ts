@@ -55,11 +55,12 @@ export class PlayerSystem {
     return true;
   }
 
-  triggerSwing(player: PlayerState, stats: DerivedStats): boolean {
+  triggerSwing(player: PlayerState, stats: DerivedStats, facing = player.facing): boolean {
     if (player.cooldownTimer > 0) {
       return false;
     }
 
+    player.facing = facing;
     player.swingDuration = 0.23 / stats.swingSpeedMult;
     player.swingTimer = player.swingDuration;
     player.cooldownTimer = 0.28 / stats.swingSpeedMult;

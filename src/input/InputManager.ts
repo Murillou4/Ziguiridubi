@@ -181,7 +181,8 @@ export class InputManager {
     }, { passive: false });
 
     // 3. Controles Touch Mobile
-    this.virtualJoystick.init('touchJoystickZone', 'touchJoystickKnob');
+    const canUseTouchControls = () => isPlaying() && !isModalOpen();
+    this.virtualJoystick.init('touchJoystickZone', 'touchJoystickKnob', canUseTouchControls);
 
     for (const [id, command] of [
       ['touchBtnHit', 'input:swing'],
@@ -189,11 +190,18 @@ export class InputManager {
       ['touchBtnInteract', 'input:interact']
     ]) {
       const button = document.getElementById(id);
+      const activate = () => {
+        if (!canUseTouchControls()) return;
+        const { active, dx, dy } = this.virtualJoystick.state;
+        this.eventBus.emit(command, command === 'input:swing' && active ? { dx, dy } : undefined);
+      };
       button?.addEventListener('touchstart', event => {
         event.preventDefault();
-        this.eventBus.emit(command);
+        activate();
       }, { passive: false });
-      button?.addEventListener('click', () => this.eventBus.emit(command));
+      button?.addEventListener('click', event => {
+        if (!(event instanceof PointerEvent) || event.pointerType !== 'touch') activate();
+      });
     }
   }
 

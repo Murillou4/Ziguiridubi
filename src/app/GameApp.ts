@@ -26,6 +26,7 @@ import { createDefaultAudioSettings } from '../audio/AudioSettings.ts';
  */
 export class GameApp {
   public isPlaying = false;
+  private readonly touchDisplay = typeof window === 'undefined' ? null : window.matchMedia?.('(any-pointer: coarse)');
   public state: GameState;
   public player: PlayerState;
   public clock: GameClock;
@@ -100,7 +101,10 @@ export class GameApp {
 
     eventBus.on<readonly string[]>('ascension:requested', upgrades => this.beginAscension(upgrades));
     eventBus.on('input:dash', () => this.interactions.triggerDash());
-    eventBus.on('input:swing', () => this.interactions.triggerSwing());
+    eventBus.on<{ dx: number; dy: number } | undefined>('input:swing', direction => {
+      this.interactions.triggerSwing(undefined, undefined, direction);
+    });
+    eventBus.on('ui:modalOpened', () => input.virtualJoystick.reset());
     eventBus.on('input:interact', () => this.interactions.triggerContextInteract());
 
     const canControlCamera = () => this.isPlaying && !this.services.ui.activeModal;
@@ -402,6 +406,11 @@ export class GameApp {
 
   render(): void {
     const { renderer, worldSystem, buildingSystem, droneSystem, gatheringSystem, ui, input } = this.services;
+    if (!this.isPlaying && this.touchDisplay?.matches) {
+      renderer.showBackdrop();
+      this.services.saveService.afterFrame();
+      return;
+    }
     const stats = this.getStats();
     const tutorialCue = this.getTutorialCue(stats);
     // O primeiro quadro visível atualiza a fauna mesmo se a simulação já sincronizou o relógio.

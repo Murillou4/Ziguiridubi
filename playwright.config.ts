@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const testUrl = process.env.ZIGUIRIDUBI_TEST_URL;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -7,7 +9,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: testUrl ?? 'http://127.0.0.1:5173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
@@ -26,9 +28,13 @@ export default defineConfig({
         browserName: 'chromium',
         ...devices['iPhone 13']
       }
-    }
+    },
+    ...(process.env.ZIGUIRIDUBI_BROWSER_MATRIX ? [
+      { name: 'mobile-webkit', testMatch: '**/mobile-rendering.spec.ts', use: { ...devices['iPhone 13'] } },
+      { name: 'desktop-firefox', testMatch: '**/mobile-rendering.spec.ts', use: { ...devices['Desktop Firefox'] } }
+    ] : [])
   ],
-  webServer: {
+  webServer: testUrl ? undefined : {
     command: 'npm run dev -- --host 127.0.0.1',
     url: 'http://127.0.0.1:5173',
     reuseExistingServer: !process.env.CI,

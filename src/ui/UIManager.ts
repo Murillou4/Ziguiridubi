@@ -158,11 +158,11 @@ export class UIManager {
       const updateHudClearance = () => {
         const bounds = dock.getBoundingClientRect();
         if (bounds.height === 0) return;
-        const hudBottom = hud.getBoundingClientRect().bottom;
-        hud.style.setProperty('--modal-dock-clearance', `${Math.ceil(hudBottom - bounds.top) + 10}px`);
-        const controlsTop = Math.min(bottom?.getBoundingClientRect().top ?? bounds.top,
-          status?.getBoundingClientRect().top ?? bounds.top);
-        hud.style.setProperty('--resource-clearance', `${Math.ceil(hudBottom - controlsTop) + 10}px`);
+        const bottomBounds = bottom?.getBoundingClientRect() ?? bounds;
+        const controlsTop = Math.min(bottomBounds.top, status?.getBoundingClientRect().top ?? bounds.top);
+        const dockClearance = Math.ceil(bottomBounds.bottom - bounds.top) + 10;
+        hud.style.setProperty('--modal-dock-clearance', `calc(${dockClearance}px + var(--hud-bottom-edge))`);
+        hud.style.setProperty('--resource-clearance', `${Math.ceil(bottomBounds.bottom - controlsTop) + 10}px`);
       };
       const dockObserver = new ResizeObserver(updateHudClearance);
       dockObserver.observe(dock);
@@ -300,6 +300,7 @@ export class UIManager {
     this.activeModal = modalId;
     this.modalTrigger = trigger ?? returnFocus;
     this.syncMenuState();
+    this.eventBus.emit('ui:modalOpened');
     getPlayer().moveTarget = null;
 
     if (modalId === 'modalMerchant') {
