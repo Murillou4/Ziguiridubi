@@ -11,6 +11,11 @@ const profiles = {
 };
 const scenarios = {
   'start-day': { advanced: false, hour: 12, storm: false },
+  'wood-drops': { advanced: false, hour: 12, storm: false, drops: { count: 32, types: ['wood'] } },
+  'mixed-drops': {
+    advanced: false, hour: 12, storm: false,
+    drops: { count: 160, types: ['wood', 'stone', 'ironOre', 'etherCryst', 'skyOre', 'etherFiber'] }
+  },
   'advanced-day': { advanced: true, hour: 12, storm: false },
   'advanced-night': { advanced: true, hour: 0, storm: false },
   'advanced-storm': { advanced: true, hour: 0, storm: true }
@@ -133,7 +138,7 @@ async function openFixture(page, url, fixture, screenshots = false) {
   route => route.abort());
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(() => Boolean(window.gameApp));
-  await page.evaluate(async ({ seed, advanced, hour, storm, zoom }) => {
+  await page.evaluate(async ({ seed, advanced, hour, storm, zoom, drops }) => {
     const app = window.gameApp;
     const { audio, renderer, worldSystem, saveService } = app.services;
     app.loop.stop();
@@ -158,6 +163,18 @@ async function openFixture(page, url, fixture, screenshots = false) {
     const payload = saveService.buildSavePayload(state, app.player, audio.settings);
     app.applySavePayload(payload, false);
     worldSystem.initClouds();
+    if (drops) {
+      // Pilhas visíveis fora do alcance do ímã, na mesma clareira do cenário inicial.
+      const { count, types } = drops;
+      for (let i = 0; i < count; i++) {
+        const angle = 2 * Math.PI * (i % 8) / 8;
+        app.services.gatheringSystem.drops.push({
+          resource: types[i % types.length], x: app.player.x + Math.cos(angle) * 215 + Math.sin(i * 5) * 28,
+          y: app.player.y + Math.sin(angle) * 148 + Math.cos(i * 3) * 22,
+          vx: 0, vy: 0, z: 0, vz: 0, age: 5
+        });
+      }
+    }
     app.clock.reset();
     app.clock.rain.random = () => .9;
     app.clock.rain.reset();
@@ -349,6 +366,7 @@ async function measure(page, { uncapped, profile, motion, warmup, seconds }) {
           phase: app.state.phase,
           nodes: app.services.worldSystem.nodes.length,
           drones: app.services.droneSystem.drones.length,
+          drops: app.services.gatheringSystem.drops.length,
           period: app.clock.realTime.period,
           rainIntensity: app.clock.realTime.weather.intensity
         },
@@ -378,7 +396,7 @@ if (args.help) {
   --seed N              Seed do mundo (padrão 384567205)
   --profiles LISTA      desktop,fullhd,compact ou all (padrão desktop)
   --dprs LISTA          1,2 ou all (padrão 1)
-  --scenarios LISTA     start-day,advanced-day,advanced-night,advanced-storm ou all
+  --scenarios LISTA     start-day,wood-drops,mixed-drops,advanced-day,advanced-night,advanced-storm ou all
   --zooms LISTA         Entre 0.25 e 3, ou all para 0.25,1,3 (padrão 1,3)
   --motions LISTA       idle,move,zoom ou all (zoom alterna a roda entre 0.25× e 3× a cada quadro)
   --hz N                Frequência de referência, ou meta no modo --uncapped (padrão 120 nesse modo)

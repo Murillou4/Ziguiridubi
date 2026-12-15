@@ -1,3 +1,4 @@
+import { dropSprite, spriteStrip } from './drop-sprite.ts';
 import { drawFrontierItem } from './frontier-art.ts';
 import { paint as shapeFill, line, glint } from './illustration.ts';
 import { drawIronOreDrop, drawIronOrePile } from './world-iron-ore.ts';
@@ -42,6 +43,7 @@ type DrawFn = (ctx: Ctx, p: Palette, time: number, phase: number) => void;
 
 interface DropShape {
   draw: DrawFn;
+  angle?: number;
   /** Distância (px, coordenadas locais) do centro do desenho até a base: é o ponto que toca o chão. */
   bottom: number;
 }
@@ -274,8 +276,7 @@ function fillA(ctx: Ctx, color: string, alpha: number): void {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** wood — toquinho/tora curta com anel de crescimento e um brotinho */
-function drawWood(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  ctx.rotate(-.19);
+function drawWood(ctx: Ctx, p: Palette, wave: number): void {
   // corpo + tampa num contorno só
   ctx.beginPath();
   rr(ctx, -7.5, -3.5, 13, 9, 3.2);
@@ -308,7 +309,7 @@ function drawWood(ctx: Ctx, p: Palette, time: number, phase: number): void {
   fillA(ctx, p.dark, 0.7);
 
   // brotinho de folha balançando
-  const sway = Math.sin(time * 2 + phase) * .26;
+  const sway = wave * .26;
   ctx.beginPath();
   ctx.moveTo(-3, -3.2);
   ctx.lineTo(-3.3, -6.4);
@@ -322,7 +323,6 @@ function drawWood(ctx: Ctx, p: Palette, time: number, phase: number): void {
 
 /** planks — 2 tábuas empilhadas com veios e pregos */
 function drawPlanks(ctx: Ctx, p: Palette): void {
-  ctx.rotate(-.27);
   ctx.beginPath();
   rr(ctx, -7.5, 0, 15, 5.4, 1.7);
   rr(ctx, -6.3, -5.8, 14, 5.4, 1.7);
@@ -371,8 +371,7 @@ function drawStone(ctx: Ctx, p: Palette): void {
 }
 
 /** ironIngot — lingote trapezoidal com reflexo diagonal */
-function drawIronIngot(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  ctx.rotate(-.18);
+const ingotBody = dropSprite((ctx, p: Palette) => {
   ctx.beginPath();
   poly(ctx, INGOT_BODY);
   paint(ctx, p.base, 1, false);
@@ -386,7 +385,11 @@ function drawIronIngot(ctx: Ctx, p: Palette, time: number, phase: number): void 
   ctx.fillStyle = p.light;
   ctx.fill();
   strokeA(ctx, p.dark, 0.7, 0.4);
+});
 
+function drawIronIngot(ctx: Ctx, p: Palette, time: number, phase: number): void {
+  ctx.rotate(-.18);
+  ingotBody(ctx, p);
   ctx.beginPath();
   poly(ctx, INGOT_GLINT);
   fillA(ctx, WHITE, 0.35 + 0.15 * Math.sin(time * 1.6 + phase));
@@ -395,9 +398,7 @@ function drawIronIngot(ctx: Ctx, p: Palette, time: number, phase: number): void 
 }
 
 /** gears — engrenagem de 8 dentes com furo central, girando devagar */
-function drawGears(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  const ang = time * .8 + phase + .075*Math.sin(time*6.4+phase);
-  ctx.rotate(ang);
+const gearBody = dropSprite((ctx, p: Palette) => {
   ctx.beginPath();
   poly(ctx, GEAR_PTS);
   circ(ctx, 0, 0, 3); // furo (evenodd)
@@ -406,6 +407,12 @@ function drawGears(ctx: Ctx, p: Palette, time: number, phase: number): void {
   circ(ctx, 0, 0, 4.3);
   strokeA(ctx, p.dark, 0.9, 0.4);
   line(ctx,'M-4 0H-5M4 0H5M0 -4V-5M0 4V5','#fff4b6',1.1);
+});
+
+function drawGears(ctx: Ctx, p: Palette, time: number, phase: number): void {
+  const ang = time * .8 + phase + .075*Math.sin(time*6.4+phase);
+  ctx.rotate(ang);
+  gearBody(ctx, p);
   ctx.rotate(-ang); // o brilho não gira junto: a luz vem sempre do mesmo lado
   ctx.beginPath();
   ctx.arc(0, 0, 6.1, 3.5, 4.7);
@@ -413,7 +420,7 @@ function drawGears(ctx: Ctx, p: Palette, time: number, phase: number): void {
 }
 
 /** steamCore — esfera azul com anel de latão e vapor subindo */
-function drawSteamCore(ctx: Ctx, p: Palette, time: number, phase: number): void {
+const steamBody = dropSprite((ctx, p: Palette) => {
   ctx.beginPath();
   circ(ctx, 0, 1.2, 6.4);
   paint(ctx, p.dark, 1, false);
@@ -424,7 +431,10 @@ function drawSteamCore(ctx: Ctx, p: Palette, time: number, phase: number): void 
   ctx.beginPath();
   ell(ctx, -2.4, -1.5, 1.8, 1.1, -0.6);
   fillA(ctx, WHITE, 0.75);
+});
 
+function drawSteamCore(ctx: Ctx, p: Palette, time: number, phase: number): void {
+  steamBody(ctx, p);
   glint(ctx, -2, -1, 1.4 + .6*Math.sin(time*3 + phase));
   // anel
   ctx.beginPath();
@@ -448,8 +458,8 @@ function drawSteamCore(ctx: Ctx, p: Palette, time: number, phase: number): void 
 }
 
 /** etherCryst — cristal facetado roxo com brilho pulsante */
-function drawEtherCryst(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + phase);
+function drawEtherCryst(ctx: Ctx, p: Palette, wave: number): void {
+  const pulse = 0.5 + 0.5 * wave;
 
   ctx.beginPath();
   circ(ctx, 0, 0, 9 + pulse * 1.5);
@@ -488,8 +498,8 @@ function drawEtherCryst(ctx: Ctx, p: Palette, time: number, phase: number): void
 }
 
 /** relic — amuleto rosa com argola, gema e aura pulsante */
-function drawRelic(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  const pulse = 0.5 + 0.5 * Math.sin(time * 2 + phase);
+function drawRelic(ctx: Ctx, p: Palette, wave: number): void {
+  const pulse = 0.5 + 0.5 * wave;
 
   // aura
   ctx.beginPath();
@@ -531,7 +541,6 @@ function drawRelic(ctx: Ctx, p: Palette, time: number, phase: number): void {
 
 /** blueprints — pergaminho enrolado azul com linhas de projeto */
 function drawBlueprints(ctx: Ctx, p: Palette): void {
-  ctx.rotate(-.29);
   ctx.beginPath();
   rr(ctx, -6.5, -4.2, 13, 8.4, 2.2);
   ell(ctx, 6.5, 0, 1.8, 4.2, 0);
@@ -578,11 +587,7 @@ function drawBlueprints(ctx: Ctx, p: Palette): void {
 }
 
 /** coins — moeda dourada girando (escala X varia com cos) */
-function drawCoins(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  const c = Math.cos(time * 2.6 + phase + .32*Math.sin(time*5.2+phase));
-  const scX = Math.max(0.16, c < 0 ? -c : c);
-  ctx.scale(scX, 1);
-
+const coinBody = dropSprite((ctx, p: Palette) => {
   ctx.beginPath();
   circ(ctx, 0, 0, 6.4);
   paint(ctx, p.dark, 1, false);
@@ -596,7 +601,13 @@ function drawCoins(ctx: Ctx, p: Palette, time: number, phase: number): void {
   ctx.beginPath();
   ctx.arc(0, 0, 4.8, 3.6, 4.6);
   strokeA(ctx, p.light, 1.1, 0.85);
+});
 
+function drawCoins(ctx: Ctx, p: Palette, time: number, phase: number): void {
+  const c = Math.cos(time * 2.6 + phase + .32*Math.sin(time*5.2+phase));
+  const scX = Math.max(0.16, Math.abs(c));
+  ctx.scale(scX, 1);
+  coinBody(ctx, p);
   // símbolo só aparece quando a moeda está de frente (senão fica espremido)
   const sa = clamp((scX - 0.4) * 4, 0, 1);
   if (sa > 0) {
@@ -608,21 +619,25 @@ function drawCoins(ctx: Ctx, p: Palette, time: number, phase: number): void {
   ctx.scale(1 / scX, 1);
 }
 
+const sway = (time: number, phase: number) => Math.sin(time * 2 + phase);
+const crystalGlow = (time: number, phase: number) => Math.sin(time * 2.4 + phase);
+const fiberGlow = (time: number, phase: number) => Math.sin((time + phase) * 2.4);
+
 const SHAPES: Record<string, DropShape | undefined> = {
-  wood: { draw: drawWood, bottom: 5.5 },
-  planks: { draw: drawPlanks, bottom: 5.4 },
-  stone: { draw: drawStone, bottom: 7.4 },
+  wood: { draw: dropSprite(drawWood, sway), angle: -.19, bottom: 5.5 },
+  planks: { draw: dropSprite(drawPlanks), angle: -.27, bottom: 5.4 },
+  stone: { draw: dropSprite(drawStone), bottom: 7.4 },
   ironOre: { draw: drawIronOrePile, bottom: 9 },
   ironIngot: { draw: drawIronIngot, bottom: 5.5 },
   gears: { draw: drawGears, bottom: 7.4 },
   steamCore: { draw: drawSteamCore, bottom: 7.6 },
-  etherCryst: { draw: drawEtherCryst, bottom: 8.6 },
-  skyOre: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'skyOre', t, ph), bottom: 7 },
-  etherFiber: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'etherFiber', t, ph), bottom: 7 },
-  skySteel: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'skySteel', t, ph), bottom: 7 },
-  etherThread: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'etherThread', t, ph), bottom: 7 },
-  relic: { draw: drawRelic, bottom: 7.4 },
-  blueprints: { draw: drawBlueprints, bottom: 4.2 },
+  etherCryst: { draw: dropSprite(drawEtherCryst, crystalGlow), bottom: 8.6 },
+  skyOre: { draw: dropSprite((ctx, _p, wave) => drawFrontierItem(ctx, 'skyOre', wave), sway), bottom: 7 },
+  etherFiber: { draw: dropSprite((ctx, _p, wave) => drawFrontierItem(ctx, 'etherFiber', wave), fiberGlow), bottom: 7 },
+  skySteel: { draw: dropSprite((ctx, _p, wave) => drawFrontierItem(ctx, 'skySteel', wave), sway), bottom: 7 },
+  etherThread: { draw: dropSprite((ctx, _p, wave) => drawFrontierItem(ctx, 'etherThread', wave), sway), bottom: 7 },
+  relic: { draw: dropSprite(drawRelic, sway), bottom: 7.4 },
+  blueprints: { draw: dropSprite(drawBlueprints), angle: -.29, bottom: 4.2 },
   coins: { draw: drawCoins, bottom: 6.4 },
 };
 
@@ -636,6 +651,7 @@ export function drawResourceIcon(ctx: Ctx, resource: ResourceId): void {
   curAlpha = ctx.globalAlpha;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+  if (shape.angle) ctx.rotate(shape.angle);
   shape.draw(ctx, palette, 0, 0);
   ctx.restore();
 }
@@ -644,9 +660,27 @@ export function drawResourceIcon(ctx: Ctx, resource: ResourceId): void {
 // Estrelinha de brilho (4 pontas), fase própria por drop
 // ─────────────────────────────────────────────────────────────────────────────
 
+function sparkle(size: number) {
+  return spriteStrip((ctx, _p, wave) => {
+    const k = (wave + 1) / 2;
+    const r = size * k;
+    ctx.beginPath();
+    circ(ctx, 0, 0, r * 0.85);
+    fillA(ctx, SPARK_GLOW, 0.35 * k);
+    ctx.beginPath();
+    ctx.moveTo(STAR[0] * r, STAR[1] * r);
+    for (let i = 2; i < 16; i += 2) ctx.lineTo(STAR[i] * r, STAR[i + 1] * r);
+    ctx.closePath();
+    fillA(ctx, SPARK_FILL, 0.6 + 0.4 * k);
+    strokeA(ctx, SPARK_EDGE, 0.6, k);
+  }, 16, 32);
+}
+
+const smallSpark = sparkle(3.8), mediumSpark = sparkle(5), largeSpark = sparkle(6.2);
+
 function drawSparkles(ctx: Ctx, tier: number, time: number, ph: number, seedI: number): void {
   const T = tier >= 3 ? 1.7 : tier === 2 ? 2.4 : 3.4; // tier 1: raro e discreto
-  const size = tier >= 3 ? 6.2 : tier === 2 ? 5 : 3.8;
+  const draw = tier >= 3 ? largeSpark : tier === 2 ? mediumSpark : smallSpark;
   const n = tier >= 3 ? 2 : 1;
 
   for (let j = 0; j < n; j++) {
@@ -659,18 +693,9 @@ function drawSparkles(ctx: Ctx, tier: number, time: number, ph: number, seedI: n
     const idx = (cyc + seedI + j) % 3;
     const cx = SPARK_X[idx];
     const cy = SPARK_Y[idx];
-    const r = size * k;
-
-    ctx.beginPath();
-    circ(ctx, cx, cy, r * 0.85);
-    fillA(ctx, SPARK_GLOW, 0.35 * k);
-
-    ctx.beginPath();
-    ctx.moveTo(cx + STAR[0] * r, cy + STAR[1] * r);
-    for (let i = 2; i < 16; i += 2) ctx.lineTo(cx + STAR[i] * r, cy + STAR[i + 1] * r);
-    ctx.closePath();
-    fillA(ctx, SPARK_FILL, 0.6 + 0.4 * k);
-    strokeA(ctx, SPARK_EDGE, 0.6, k);
+    ctx.translate(cx, cy);
+    draw(ctx, undefined, k * 2 - 1);
+    ctx.translate(-cx, -cy);
   }
 }
 
@@ -804,6 +829,7 @@ export function drawDropItem(
     fillA(ctx, pal.light, 0.13 + 0.05 * pulse);
   }
 
+  if (shape.angle) ctx.rotate(shape.angle);
   shape.draw(ctx, pal, time, phase);
   drawSparkles(ctx, pal.tier, time, ph, seedI);
 

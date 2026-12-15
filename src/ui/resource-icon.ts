@@ -10,7 +10,7 @@ export function getResourceIconUrl(resource: ResourceId): string {
 
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 48;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const isIronOre = resource === 'ironOre';
   const scale = isIronOre ? 2 : 2.35;
   ctx.translate(isIronOre ? 21 : 24, 24);

@@ -1,3 +1,5 @@
+import { dropSprite } from './drop-sprite.ts';
+
 // ---------- paleta ----------
 const COR_CONTORNO = "#334155";
 const COR_TOPO = "#a6b3c4"; // faceta de cima (mais clara)
@@ -120,6 +122,15 @@ export function drawIronOrePile(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
+// O halo acompanha a pilha, inclusive durante o salto inicial.
+const orePile = dropSprite(ctx => {
+  ctx.fillStyle = COR_HALO;
+  ctx.beginPath();
+  ctx.arc(0, 0, 11, 0, Math.PI * 2);
+  ctx.fill();
+  drawIronOrePile(ctx);
+});
+
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
   const c3 = c1 + 1;
@@ -160,13 +171,7 @@ export function drawIronOreDrop(
   ctx.scale(pop * espelho, pop);
   ctx.rotate(giro);
 
-  // halo discreto pra destacar do gramado
-  ctx.fillStyle = COR_HALO;
-  ctx.beginPath();
-  ctx.arc(0, 0, 11, 0, Math.PI * 2);
-  ctx.fill();
-
-  drawIronOrePile(ctx);
+  orePile(ctx, undefined);
 
   // faísca que pisca de tempos em tempos
   const fase = Math.sin(time * 1.7 + s * 9.0);

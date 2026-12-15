@@ -55,6 +55,25 @@ npm run build
 npm run preview
 ```
 
+## Itens no chão · 15/12/2026
+
+A versão `00cd559` desenhava os contornos de cada item e suas faíscas em todos os quadros. Agora os itens do mesmo tipo compartilham a ilustração. As folhas e reflexos usam 17 variações e as faíscas usam 33 tamanhos por categoria. Altura, sombra, rotação, atração e coleta continuam individuais. Em ampliações fortes, alguns contornos podem ficar mais suaves.
+
+Na clareira inicial, o teste coloca oito grupos de recursos fora do alcance do ímã. O cenário misto inclui madeira, pedra, minério de ferro, cristal, minério celeste e fibra. Cada amostra em Full HD usou Chrome sem janela, Intel UHD 730, DPR 1, dois segundos de aquecimento e cinco de medição. As duas rodadas finais com itens e câmera parada deram a mesma média.
+
+| Cena a 1× | FPS em `00cd559` | FPS após o ajuste | p95 antes | p95 depois (última rodada) |
+| --- | ---: | ---: | ---: | ---: |
+| Sem itens | 60,0 | 60,0 | 16,8 ms | 16,9 ms |
+| 32 toras | 33,0 | 60,0 | 50,0 ms | 16,8 ms |
+| 160 itens variados | 15,0 | 60,0 | 83,4 ms | 16,9 ms |
+
+Durante o zoom contínuo entre 0,25× e 3×, as médias foram 59,8 FPS com as toras e 56,6 FPS com os 160 itens. O navegador manteve o contexto de desenho nos dois casos. A medição usa `requestAnimationFrame` em uma máquina com tela de 60 Hz.
+
+```bash
+node scripts/benchmark-fps.mjs --channel chrome --profiles fullhd --scenarios start-day,wood-drops,mixed-drops --zooms 1 --motions idle --seconds 5 --warmup 2 --profile
+node scripts/benchmark-fps.mjs --channel chrome --profiles fullhd --scenarios wood-drops,mixed-drops --zooms 1 --motions zoom --seconds 5 --warmup 2
+```
+
 ## Zoom contínuo e vegetação · 15/12/2026
 
 O teste anterior de caminhada mantinha o zoom fixo. Ao girar a roda, a versão `29293a2` voltava a desenhar as curvas do cenário a cada mudança de escala. As folhas também trocavam de formato quando a câmera parava.

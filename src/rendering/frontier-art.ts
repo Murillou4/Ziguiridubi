@@ -63,13 +63,13 @@ export function drawOreHighlights(ctx: Ctx, celestial: boolean, time: number, ph
   ctx.restore();
 }
 
-function silk(ctx: Ctx, t?: number): void {
+function silk(ctx: Ctx, glow?: number): void {
   ctx.strokeStyle = '#483458';
   ctx.lineWidth = 1;
   paint(ctx, 'M0 4C-6 2 -7 -3 -4 -6L-2 -4Q-4 -8 1 -10Q0 -6 4 -6L4 -8Q9 -1 0 4Z', '#bf80ba');
   paint(ctx, 'M-4 -4Q-1 0 0 -6Q2 -3 4 -4Q4 0 1 2L-1 0Z', '#f2bfdd', false);
   line(ctx, 'M0 2Q-3 -2 0 -7M0 2Q2 -3 4 -4', '#ffebd1', 0.72);
-  if (t !== undefined) glint(ctx, 0, -6, 2.1 + Math.sin(t * 2.4));
+  if (glow !== undefined) glint(ctx, 0, -6, 2.1 + glow);
 }
 
 function drawStem(ctx: Ctx, h: number): void {
@@ -119,7 +119,7 @@ export function drawEtherFiber(ctx: Ctx, time: number, phase: number, damage: nu
       drawStem(ctx, h);
       ctx.translate(0, -h);
       ctx.rotate(sway * 0.13);
-      silk(ctx, time + i);
+      silk(ctx, Math.sin((time + i) * 2.4));
     }
     ctx.restore();
   }
@@ -133,8 +133,7 @@ export function drawEtherFiber(ctx: Ctx, time: number, phase: number, damage: nu
 export function drawFrontierItem(
   ctx: Ctx,
   type: 'skyOre' | 'etherFiber' | 'skySteel' | 'etherThread',
-  time: number,
-  phase: number
+  glow: number
 ): void {
   ctx.save();
   ctx.lineWidth = 1;
@@ -147,7 +146,7 @@ export function drawFrontierItem(
   } else if (type === 'etherFiber') {
     ctx.translate(0, 1);
     ctx.rotate(0.35);
-    silk(ctx, time + phase);
+    silk(ctx, glow);
     ctx.strokeStyle = '#423550';
     ctx.lineWidth = 1;
     paint(ctx, 'M-1 7Q-7 6 -7 -1L0 4 6 0Q5 6 -1 7', '#7db8a1');
@@ -162,6 +161,6 @@ export function drawFrontierItem(
     paint(ctx, 'M-5 -4H5V4H-5Z', '#cc8dc9');
     line(ctx, 'M-4 -3L4 -1 -4 0 4 2 -4 3M5 2Q10 2 8 7', '#ffe2ef', 1.14);
   }
-  if (type !== 'etherFiber') glint(ctx, -3, -4, 1.8 + Math.sin(time * 2 + phase));
+  if (type !== 'etherFiber') glint(ctx, -3, -4, 1.8 + glow);
   ctx.restore();
 }

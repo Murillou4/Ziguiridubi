@@ -1,6 +1,7 @@
 import { paintAirship } from '../rendering/airship-art.ts';
 import { paintDronePortrait } from '../rendering/DroneRenderer.ts';
 import { paint, glint, line } from '../rendering/illustration.ts';
+import { paintHudArt } from './hud-art.ts';
 
 function drawCoinPouch(ctx: CanvasRenderingContext2D): void {
   ctx.strokeStyle = '#503728';
@@ -82,12 +83,7 @@ const dockArt: Record<string, (ctx: CanvasRenderingContext2D) => void> = {
 
 export function renderDockArt(): void {
   for (const canvas of document.querySelectorAll<HTMLCanvasElement>('[data-dock-art]')) {
-    const ctx = canvas.getContext('2d');
     const draw = dockArt[canvas.dataset.dockArt!];
-    if (!ctx || !draw) continue;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    draw(ctx);
-    ctx.restore();
+    if (draw) paintHudArt(canvas, draw);
   }
 }

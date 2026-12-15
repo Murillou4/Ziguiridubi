@@ -123,3 +123,85 @@ test('atualiza o minério no mesmo quadro após dano e reaparecimento', async ({
   });
   expect(result).toEqual({ damaged: true, healed: true, mirrored: true, back: true });
 });
+
+test('restaura os atalhos e a instrução atual após perder os desenhos da interface', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#btnStartGame').click();
+  await page.waitForFunction(() => window.gameApp?.isPlaying);
+  const restored = await page.evaluate(() => {
+    const app = window.gameApp;
+    app.loop.stop();
+    const hud = app.services.ui.hudView;
+    hud.updateTutorial({ action: 'chop', x: 0, y: 0, lift: 0 }, 'keyboard');
+    hud.updateTutorial({ action: 'mine', x: 0, y: 0, lift: 0 }, 'touch');
+    const icons = document.querySelectorAll<HTMLCanvasElement>(
+      '[data-dock-art], #tutorialActionIcon, #tutorialControlIcon, [data-ui-art], [data-warehouse-preview]'
+    );
+    return Array.from(icons, canvas => {
+      const before = canvas.toDataURL();
+      canvas.getContext('2d')!.reset();
+      const blank = canvas.toDataURL();
+      canvas.dispatchEvent(new Event('contextlost'));
+      canvas.dispatchEvent(new Event('contextrestored'));
+      return before !== blank && canvas.toDataURL() === before;
+    });
+  });
+  expect(restored.length).toBeGreaterThanOrEqual(6);
+  expect(restored).not.toContain(false);
+});
+
+test('mantém cada item visível, animado e disponível para coleta ao reutilizar a arte', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => Boolean(window.gameApp));
+  const result = await page.evaluate(() => {
+    const app = window.gameApp;
+    app.loop.stop();
+    const { renderer, gatheringSystem } = app.services;
+    const resources = [
+      'wood', 'stone', 'ironOre', 'etherCryst', 'skyOre', 'etherFiber', 'planks', 'blueprints',
+      'relic', 'coins', 'skySteel', 'etherThread', 'ironIngot', 'gears', 'steamCore'
+    ] as const;
+    const drops = resources.map((resource, i) => ({
+      resource, x: 24 + i % 5 * 48, y: 28 + Math.floor(i / 5) * 48,
+      z: 0, vx: 0, vy: 0, vz: 0, age: 6, seed: i * 825
+    }));
+    gatheringSystem.drops = drops;
+    const surface = document.createElement('canvas');
+    surface.width = 480;
+    surface.height = 288;
+    const ctx = surface.getContext('2d', { willReadFrequently: true })!;
+    ctx.scale(2, 2);
+    const sheets = new Set<HTMLCanvasElement>();
+    const draw = ctx.drawImage;
+    ctx.drawImage = function (...args: Parameters<typeof draw>) {
+      if (args[0] instanceof HTMLCanvasElement) sheets.add(args[0]);
+      Reflect.apply(draw, ctx, args);
+    } as typeof draw;
+    const render = (time: number) => {
+      ctx.clearRect(0, 0, 240, 144);
+      renderer.effectsRenderer.renderDrops(ctx, drops, time, { x0: 0, y0: 0, x1: 240, y1: 144 });
+      return drops.map(({ x, y }) => ctx.getImageData(2 * x - 40, 2 * y - 48, 80, 80).data);
+    };
+    const first = render(4);
+    const next = render(5);
+    const count = sheets.size;
+    render(4);
+    const reused = count > 0 && sheets.size === count;
+    for (const sheet of sheets) {
+      sheet.getContext('2d')!.reset();
+      sheet.dispatchEvent(new Event('contextlost'));
+      sheet.dispatchEvent(new Event('contextrestored'));
+    }
+    const again = render(4);
+    const missing = resources.filter((_, i) => !first[i].some((v, k) => k % 4 === 3 && v === 255));
+    const frozen = resources.filter((_, i) => first[i].every((v, k) => v === next[i][k]));
+    const changed = resources.filter((_, i) => first[i].some((v, k) => v !== again[i][k]));
+    const picked: string[] = [];
+    const stats = app.getStats();
+    for (const { x, y } of [...drops]) {
+      gatheringSystem.updateDrops({ ...app.player, x, y }, stats, 1 / 60, () => true, item => picked.push(item.resource));
+    }
+    return { reused, missing, frozen, changed, remaining: drops.length, collected: new Set(picked).size };
+  });
+  expect(result).toEqual({ reused: true, missing: [], frozen: [], changed: [], remaining: 0, collected: 15 });
+});

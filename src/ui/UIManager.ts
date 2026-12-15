@@ -28,6 +28,7 @@ import { AirshipModal } from './AirshipModal.ts';
 import { TransferModal } from './TransferModal.ts';
 import { SettingsModal } from './SettingsModal.ts';
 import { renderDockArt } from './dock-art.ts';
+import { paintHudArt } from './hud-art.ts';
 
 export class UIManager {
   public activeModal: string | null = null;
@@ -286,25 +287,21 @@ export class UIManager {
   private initHudArt(): void {
     renderDockArt();
 
-    const stall = document.querySelector<HTMLCanvasElement>('[data-ui-art="market"]')?.getContext('2d');
-    if (stall) drawMerchantStall(stall, 62, 89, {}, { scale: .96, shadow: false });
-
-    const airship = document.querySelector<HTMLCanvasElement>('[data-ui-art="airship"]')?.getContext('2d');
-    if (airship) {
-      airship.save();
-      airship.translate(64, 57);
-      airship.scale(.95, .95);
-      paintAirship(airship, 0);
-      airship.restore();
-    }
+    paintHudArt(document.querySelector('[data-ui-art="market"]'), ctx => {
+      drawMerchantStall(ctx, 62, 89, {}, { scale: .96, shadow: false });
+    });
+    paintHudArt(document.querySelector('[data-ui-art="airship"]'), ctx => {
+      ctx.translate(64, 57);
+      ctx.scale(.95, .95);
+      paintAirship(ctx, 0);
+    });
 
     const drawWarehouses = () => {
       this.drawWorkshopArt();
       for (const art of ['classic', 'illustrated'] satisfies WarehouseArt[]) {
-        const preview = document.querySelector<HTMLCanvasElement>(`[data-warehouse-preview="${art}"]`)?.getContext('2d');
-        if (!preview) continue;
-        preview.clearRect(0, 0, preview.canvas.width, preview.canvas.height);
-        drawWarehouse(preview, 64, 94, {}, { art });
+        paintHudArt(document.querySelector(`[data-warehouse-preview="${art}"]`), ctx => {
+          drawWarehouse(ctx, 64, 94, {}, { art });
+        });
       }
     };
     drawWarehouses();
@@ -312,10 +309,9 @@ export class UIManager {
   }
 
   private drawWorkshopArt(): void {
-    const bench = document.querySelector<HTMLCanvasElement>('[data-ui-art="workbench"]')?.getContext('2d');
-    if (!bench) return;
-    bench.clearRect(0, 0, bench.canvas.width, bench.canvas.height);
-    drawWarehouse(bench, 62, 89, {}, { scale: .96, shadow: false });
+    paintHudArt(document.querySelector('[data-ui-art="workbench"]'), ctx => {
+      drawWarehouse(ctx, 62, 89, {}, { scale: .96, shadow: false });
+    });
   }
 
   showTitle(): void {

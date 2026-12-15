@@ -12,6 +12,7 @@ import { BLUEPRINTS_DEF, isBlueprintUnlocked } from '../config/buildings.ts';
 import { DRONE_KINDS, DRONE_MODELS } from '../config/drones.ts';
 import { InventorySystem } from '../gameplay/InventorySystem.ts';
 import { getResourceIconUrl } from './resource-icon.ts';
+import { paintHudArt } from './hud-art.ts';
 import type { TutorialAction, TutorialCue } from '../domain/Tutorial.ts';
 import type { InputMode } from '../input/InputManager.ts';
 import { drawTutorialIcon, TUTORIAL_ICONS, type TutorialIcon } from '../rendering/tutorial-icons.ts';
@@ -50,14 +51,11 @@ function tutorialControl(action: TutorialAction, mode: InputMode): { text: strin
 }
 
 function paintTutorialIcon(canvas: HTMLCanvasElement, icon: TutorialIcon): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.scale(canvas.width / 25, canvas.height / 25);
-  drawTutorialIcon(ctx, icon);
-  ctx.restore();
+  paintHudArt(canvas, ctx => {
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(canvas.width / 25, canvas.height / 25);
+    drawTutorialIcon(ctx, icon);
+  });
 }
 
 import { maxHealth } from '../domain/Combat.ts';
