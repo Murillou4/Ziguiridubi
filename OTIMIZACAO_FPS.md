@@ -116,3 +116,27 @@ node scripts/benchmark-fps.mjs --uncapped --headed --channel chrome --scenarios 
 O terreno reaproveita o desenho de ornamentos estáticos em um cache com limite de pixels, usando a escala do quadro. A ordem de pintura, a transparência das ilhas e a ocupação dos recursos continuam valendo. Grama, juncos e flores continuam animados. Quando cabe uma camada só, terreno e ornamentos estáticos são pintados juntos. O zoom que excede o limite do cache usa os caminhos vetoriais. O recorte da vegetação é dispensado quando seus limites completos de animação cabem na ilha com margem para a suavização de bordas. Essa verificação é feita por superfície e reaproveitada quando recursos reaparecem.
 
 Na GTX 1050 Ti, a noite avançada em zoom 0,25× saiu de **101–104 para 123–130 FPS** de desenho nas amostras comparáveis. O p95 final ficou em **13,5–13,7 ms**, acima do orçamento de 8,33 ms. Na rasterização por software, a mesma cena chegou a **35 FPS** na rodada final.
+
+## Intel UHD 730 em Full HD · 15/12/2026
+
+No i5-12400T com Intel UHD 730, o build local foi comparado ao commit `2d433c6` com a mesma seed, DPR 1, personagem em movimento e zoom 1×. O Chrome 158 rodou em modo headless, sem áudio, com rasterização e composição aceleradas. A tela estava em 60 Hz. Cada cena teve 2 s de aquecimento e 4 s de medição em 1920×1080.
+
+| Cena | FPS antes | FPS depois | p95 entre quadros depois |
+| --- | ---: | ---: | ---: |
+| Início de dia | Amostra inválida | 60,0 | 16,8 ms |
+| Noite com 12 drones | 17,3 | 57,0 | 33,1 ms |
+| Tempestade com 12 drones | 16,8 | 55,8 | 33,3 ms |
+
+O Canvas perdeu o contexto na amostra diurna da base. O script agora sinaliza a perda e ignora retornos sem desenho enquanto a superfície está suspensa. As três amostras do build otimizado terminaram sem perda de contexto. A tabela mede a cadência de `requestAnimationFrame`. Uma tela de 60 Hz não permite verificar a apresentação de 120 quadros distintos por segundo.
+
+Com o mesmo percurso à noite em Full HD, o zoom 0,25× atingiu 56,0 FPS e o zoom 3× atingiu 49,3 FPS. A tempestade na janela compacta emulada de 390×667 com DPR 2 atingiu 57,8 FPS no zoom 1×. Todas essas medições usaram o mesmo PC. A validação em celulares físicos continua pendente.
+
+Com `--uncapped` no mesmo percurso em Full HD a 1×, as médias de retornos do Canvas foram 92,6 por segundo no início, 56,0 à noite e 46,0 na tempestade. Houve intervalos longos entre grupos de retornos, com p95 de 63,0 a 74,2 ms. O modo altera o agendamento do Chromium e a apresentação na tela precisa de uma medição separada. O teste não confirmou a meta de 120 FPS.
+
+O terreno usa uma margem ao redor da câmera para reaproveitar o recorte durante a caminhada. A escala de desenho determina a estratégia. Até 1,2 pixel físico por unidade do mundo, parte do movimento da vegetação usa sprites e a paisagem é atualizada 8 ou 12 vezes por segundo. As pontes estáveis em escala até 1,5 atualizam o balanço em 6 a 12 Hz. Isso pode suavizar detalhes pequenos e mudar o movimento do cenário. A câmera, o personagem, a simulação, os efeitos de coleta e as peças móveis das máquinas continuam acompanhando os quadros do jogo. Em zoom alto, o cache guarda a porção visível do solo e mantém a vegetação vetorial.
+
+Para repetir, sirva um build de produção em 127.0.0.1 na porta 4173 e use o mesmo script nas duas versões.
+
+```bash
+node scripts/benchmark-fps.mjs --channel chrome --profiles fullhd --scenarios start-day,advanced-night,advanced-storm --motions move --zooms 1 --warmup 2 --seconds 4
+```

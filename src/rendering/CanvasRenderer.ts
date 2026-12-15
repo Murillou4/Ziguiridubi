@@ -30,7 +30,7 @@ import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
 import type { StormDefenseSystem } from '../gameplay/StormDefenseSystem.ts';
 import { renderDefenseAreas } from './defense-props.ts';
 import { defenseCenter, distance } from '../gameplay/defense-areas.ts';
-import { intersectsView } from './view-bounds.ts';
+import { insideIsland, intersectsView } from './view-bounds.ts';
 
 const INTERACTION_PROMPT_RANGE = 58;
 const INTERACTION_PROMPT_DELAY = 0.22;
@@ -143,16 +143,6 @@ export class CanvasRenderer {
     const reducedMotion = this.reducedMotion.matches;
     const ambientTime = reducedMotion ? 0 : worldTime;
 
-    // 1. Céu / Mar de Nuvens
-    this.worldRenderer.renderSky(ctx, w, h, realTime?.sky, ambientTime);
-    if (weather && !reducedMotion) this.worldRenderer.renderLightning(ctx, w, h, weather);
-
-    ctx.save();
-    const camX = w / 2 - this.camera.x * this.camera.zoom;
-    const camY = h / 2 - this.camera.y * this.camera.zoom;
-    ctx.translate(camX, camY);
-    ctx.scale(this.camera.zoom, this.camera.zoom);
-
     // Retângulo visível em coordenadas de mundo (para cortar decoração fora da tela)
     const halfW = w / 2 / this.camera.zoom;
     const halfH = h / 2 / this.camera.zoom;
@@ -162,8 +152,22 @@ export class CanvasRenderer {
     view.y0 = this.camera.y - halfH;
     view.y1 = this.camera.y + halfH;
 
-    // 2. Nuvens abaixo das ilhas
-    this.worldRenderer.renderClouds(ctx, worldSystem.clouds, ambientTime, view, realTime?.sky, realTime?.lighting);
+    // O interior opaco de uma ilha desbloqueada pode cobrir todo o céu.
+    const covered = worldSystem.islands.some(isl => insideIsland(view, isl) && isl.unlocked(state));
+    if (!covered) {
+      this.worldRenderer.renderSky(ctx, w, h, realTime?.sky, ambientTime);
+      if (weather && !reducedMotion) this.worldRenderer.renderLightning(ctx, w, h, weather);
+    }
+
+    ctx.save();
+    const camX = w / 2 - this.camera.x * this.camera.zoom;
+    const camY = h / 2 - this.camera.y * this.camera.zoom;
+    ctx.translate(camX, camY);
+    ctx.scale(this.camera.zoom, this.camera.zoom);
+    const renderScale = this.dpr * this.camera.zoom;
+    if (!covered) {
+      this.worldRenderer.renderClouds(ctx, worldSystem.clouds, ambientTime, view, realTime?.sky, realTime?.lighting, renderScale);
+    }
 
     // 3. Ilhas Flutuantes + terreno vivo (grama, flores, cogumelos, raízes)
     if (realTime) {
@@ -177,7 +181,6 @@ export class CanvasRenderer {
       }
       this.lastFaunaTime = worldTime;
     }
-    const renderScale = this.dpr * this.camera.zoom;
     this.worldRenderer.renderIslands(
       ctx, worldSystem.islands, state, ambientTime, view, player, realTime?.lighting, worldSystem.nodes, renderScale
     );

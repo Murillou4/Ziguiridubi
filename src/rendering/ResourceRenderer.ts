@@ -1,4 +1,4 @@
-import { drawEtherFiber, drawOreVein } from './frontier-art.ts';
+import { drawEtherFiber, drawOreBed, drawOreHighlights } from './frontier-art.ts';
 import { line, oval, paint } from './illustration.ts';
 import { buildRock, drawRock } from './world-rocks.ts';
 import { drawBigTree, drawSmallTree } from './world-trees.ts';
@@ -53,10 +53,22 @@ const MINERAL_LAYER_LEFT = -52;
 const MINERAL_LAYER_TOP = -46;
 const MINERAL_LAYER_WIDTH = 104;
 const MINERAL_LAYER_HEIGHT = 74;
+const SHEET_SIDE = 4;
+
+interface MineralCell {
+  stage: number;
+  phase: number;
+  sheet: HTMLCanvasElement;
+  x: number;
+  y: number;
+}
 
 export class ResourceRenderer {
   private readonly rocks = new WeakMap<ResourceNode, ReturnType<typeof buildRock>>();
-  private mineralLayers = new WeakMap<ResourceNode, { stage: number; canvas: HTMLCanvasElement }>();
+  private mineralLayers = new WeakMap<ResourceNode, MineralCell>();
+  private sheet?: HTMLCanvasElement;
+  private cellCount = 0;
+  private worldNodes?: readonly ResourceNode[];
   private rasterScale = 0;
   private previousScale = 0;
   private layerScale = 0;
@@ -64,10 +76,6 @@ export class ResourceRenderer {
   beginFrame(scale: number): void {
     this.rasterScale = scale === this.previousScale && scale <= 3 ? scale : 0;
     this.previousScale = scale;
-    if (this.rasterScale && this.rasterScale !== this.layerScale) {
-      this.layerScale = this.rasterScale;
-      this.mineralLayers = new WeakMap();
-    }
   }
 
   private readonly backgroundNodes: ResourceNode[] = [];
@@ -81,6 +89,13 @@ export class ResourceRenderer {
     playerDepth: number,
     view: ViewRect
   ): void {
+    if (nodes !== this.worldNodes || (this.rasterScale && this.rasterScale !== this.layerScale)) {
+      this.layerScale = this.rasterScale;
+      this.worldNodes = nodes;
+      this.mineralLayers = new WeakMap();
+      this.sheet = undefined;
+      this.cellCount = 0;
+    }
     this.backgroundNodes.length = 0;
     this.foregroundNodes.length = 0;
     this.lockedIslands.clear();
@@ -140,13 +155,15 @@ export class ResourceRenderer {
         if (hit > 0 || !this.rasterScale) drawRock(ctx, rock, 0, ground, damageStage, hit);
         else this.drawMineralLayer(ctx, n, ground, damageStage, rock);
       } else if (n.type === 'iron' || n.type === 'skyOre') {
-        drawOreVein(ctx, n.type === 'skyOre', time, phase, damage);
+        if (!this.rasterScale) drawOreBed(ctx, n.type === 'skyOre', phase, damage);
+        else this.drawMineralLayer(ctx, n, 0, damage > .58 ? 2 : damage > .2 ? 1 : 0);
+        drawOreHighlights(ctx, n.type === 'skyOre', time, phase, damage);
       } else if (n.type === 'ether') {
         if (!this.rasterScale) drawCrystalBed(ctx, phase, damage);
         else this.drawMineralLayer(ctx, n, 0, damage >= .66 ? 2 : damage >= .34 ? 1 : 0);
         drawCrystalHighlights(ctx, time, phase);
       } else {
-        drawEtherFiber(ctx, time, phase, damage);
+        drawEtherFiber(ctx, time, phase, damage, this.rasterScale);
       }
 
       // Barra de vida se danificado
@@ -204,18 +221,40 @@ export class ResourceRenderer {
   ): void {
     let layer = this.mineralLayers.get(node);
     const scale = this.rasterScale;
-    if (layer?.stage !== stage) {
-      const canvas = layer?.canvas ?? document.createElement('canvas');
-      canvas.width = Math.ceil(MINERAL_LAYER_WIDTH * scale);
-      canvas.height = Math.ceil(MINERAL_LAYER_HEIGHT * scale);
-      const raster = canvas.getContext('2d')!;
-      raster.setTransform(scale, 0, 0, scale, -MINERAL_LAYER_LEFT * scale, -MINERAL_LAYER_TOP * scale);
-      if (rock) drawRock(raster, rock, 0, 0, stage, 0);
-      else drawCrystalBed(raster, node.x * .19 + node.y * .37, 1 - node.hp / node.maxHp);
-      layer = { stage, canvas };
+    const width = Math.ceil(MINERAL_LAYER_WIDTH * scale);
+    const height = Math.ceil(MINERAL_LAYER_HEIGHT * scale);
+    const phase = node.x * .19 + node.y * .37;
+    if (!layer) {
+      // Uma textura para até 16 nós, mantendo uma borda transparente por célula.
+      if (!this.sheet || this.cellCount === SHEET_SIDE ** 2) {
+        this.sheet = document.createElement('canvas');
+        this.sheet.width = (width + 2) * SHEET_SIDE;
+        this.sheet.height = (height + 2) * SHEET_SIDE;
+        this.cellCount = 0;
+      }
+      const index = this.cellCount++;
+      const x = index % SHEET_SIDE * (width + 2) + 1;
+      const y = Math.floor(index / SHEET_SIDE) * (height + 2) + 1;
+      layer = { stage: -1, phase, sheet: this.sheet, x, y };
       this.mineralLayers.set(node, layer);
     }
-    const { canvas } = layer;
-    ctx.drawImage(canvas, MINERAL_LAYER_LEFT, ground + MINERAL_LAYER_TOP, canvas.width / scale, canvas.height / scale);
+    // O respawn pode mover o mesmo nó e mudar a orientação dos cristais.
+    const { sheet, x, y } = layer;
+    if (layer.stage !== stage || layer.phase !== phase) {
+      const raster = sheet.getContext('2d')!;
+      raster.save();
+      raster.clearRect(x, y, width, height);
+      raster.beginPath();
+      raster.rect(x, y, width, height);
+      raster.clip();
+      raster.setTransform(scale, 0, 0, scale, x - MINERAL_LAYER_LEFT * scale, y - MINERAL_LAYER_TOP * scale);
+      if (rock) drawRock(raster, rock, 0, 0, stage, 0);
+      else if (node.type === 'ether') drawCrystalBed(raster, phase, 1 - node.hp / node.maxHp);
+      else drawOreBed(raster, node.type === 'skyOre', phase, 1 - node.hp / node.maxHp);
+      raster.restore();
+      layer.stage = stage;
+      layer.phase = phase;
+    }
+    ctx.drawImage(sheet, x, y, width, height, MINERAL_LAYER_LEFT, ground + MINERAL_LAYER_TOP, width / scale, height / scale);
   }
 }

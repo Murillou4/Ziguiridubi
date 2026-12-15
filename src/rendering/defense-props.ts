@@ -170,7 +170,7 @@ function drawFrontierStructure(ctx: CanvasRenderingContext2D, id: string, t: num
   }
 }
 
-export function drawDefenseStructure(ctx: CanvasRenderingContext2D, id: string, progress: number, time = 0): void {
+export function drawDefenseStructure(ctx: CanvasRenderingContext2D, id: string, progress: number, time: number | null = 0): void {
   if (progress < 0.28) return;
   const scale = Math.min(1, (progress - 0.2) / 0.7);
   ctx.save();
@@ -182,33 +182,37 @@ export function drawDefenseStructure(ctx: CanvasRenderingContext2D, id: string, 
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     draw(ctx);
-    if (id === 'crystalLantern') {
-      oval(ctx,0,-52,21,19,'#ffc34c22');
-      glint(ctx,0,-52,4 + 1.5*Math.sin(time*3.5));
-    } else if (id === 'lightningRod') {
-      glint(ctx,0,-94,4*Math.max(0,Math.sin(time*2.1))**8,'#cffaff');
-      oval(ctx,0,-9-46*((time*.45)%1),1.1,1.8,'#c8fffa');
-    } else if (id === 'steamTower') {
-      oval(ctx,1,-30,4.7,4.7,'#edd4a0');
-      ctx.save();ctx.translate(1,-30);ctx.rotate(.49*Math.sin(time*3));
-      line(ctx,'M0 0L2 -3','#753829',1.1);
+  }
+  if (time !== null) drawDefenseMotion(ctx, id, time);
+  ctx.restore();
+}
+
+export function drawDefenseMotion(ctx: CanvasRenderingContext2D, id: string, time: number): void {
+  if (id === 'crystalLantern') {
+    oval(ctx,0,-52,21,19,'#ffc34c22');
+    glint(ctx,0,-52,4 + 1.5*Math.sin(time*3.5));
+  } else if (id === 'lightningRod') {
+    glint(ctx,0,-94,4*Math.max(0,Math.sin(time*2.1))**8,'#cffaff');
+    oval(ctx,0,-9-46*((time*.45)%1),1.1,1.8,'#c8fffa');
+  } else if (id === 'steamTower') {
+    oval(ctx,1,-30,4.7,4.7,'#edd4a0');
+    ctx.save();ctx.translate(1,-30);ctx.rotate(.49*Math.sin(time*3));
+    line(ctx,'M0 0L2 -3','#753829',1.1);
+    ctx.restore();
+    for (let i=0;i<3;i++) {
+      const u = (time*.88+i/3)%1;
+      ctx.save();
+      ctx.globalAlpha *= .5*Math.sin(u*Math.PI);
+      oval(ctx,-21-u*9,-50-u*17,2+u*5,2+u*4,'#f8eacf');
       ctx.restore();
-      for (let i=0;i<3;i++) {
-        const u = (time*.88+i/3)%1;
-        ctx.save();
-        ctx.globalAlpha *= .5*Math.sin(u*Math.PI);
-        oval(ctx,-21-u*9,-50-u*17,2+u*5,2+u*4,'#f8eacf');
-        ctx.restore();
-      }
-    } else if (id === 'repairPost') {
-      line(ctx,'M-17 -17L-12 -23 -10 -21 -14 -16','#e4c084',1.7);
-      glint(ctx,-.5,-28,2.7+Math.sin(time*2));
     }
+  } else if (id === 'repairPost') {
+    line(ctx,'M-17 -17L-12 -23 -10 -21 -14 -16','#e4c084',1.7);
+    glint(ctx,-.5,-28,2.7+Math.sin(time*2));
   } else {
     ctx.lineWidth = 1.35;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#382c31';
     drawFrontierStructure(ctx, id, time);
   }
-  ctx.restore();
 }

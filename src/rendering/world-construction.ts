@@ -1,6 +1,6 @@
 import { line, glint, oval, paint } from './illustration.ts';
 import { BlueprintConfig } from '../config/buildings.ts';
-import { drawDefenseStructure } from './defense-props.ts';
+import { drawDefenseMotion, drawDefenseStructure } from './defense-props.ts';
 
 const TAU = Math.PI * 2;
 
@@ -167,7 +167,7 @@ function drawSawBlade(ctx: CanvasRenderingContext2D, cx: number, cy: number, rad
   ctx.restore();
 }
 
-function drawSawmill(ctx: CanvasRenderingContext2D, progress: number, time: number, built: boolean): void {
+function drawSawmill(ctx: CanvasRenderingContext2D, progress: number, time: number | null, built: boolean): void {
   // Peça 1: Base e cavalete inferior da serraria
   placePart(ctx, progress, 0.0, 0.22, () => {
     block(ctx, -20, 13, 50, 5, 13, WOOD);
@@ -192,15 +192,10 @@ function drawSawmill(ctx: CanvasRenderingContext2D, progress: number, time: numb
   // Peça 3: Guia superior e disco de serra metálico
   placePart(ctx, progress, 0.46, 0.72, () => {
     block(ctx, 0, -14, 34, 5.5, 9, WOOD);
-    const spin = built ? time * 3.1 + .32*Math.sin(time*3) : 0;
     line(ctx,'M5 -15V-33H27V-18','#4b332c',4);
     block(ctx,1,-36,30,4,4,WOOD);
     line(ctx,'M6 -29L14 -34M27 -28L21 -34','#a57448',2.5);
-    drawSawBlade(ctx, 17, -18, 10, spin);
-    if(built) for(let i=0;i<4;i++) {
-      const f = (time*1.7+i*.25)%1;
-      oval(ctx,7-14*f,-12-6*Math.sin(f*Math.PI)+15*f,1,.64,'#ffda8a',spin+i);
-    }
+    if (time !== null) drawSawMotion(ctx, time, built);
   });
 
   // Peça 4: Pilha de toras e tábuas serradas
@@ -208,11 +203,11 @@ function drawSawmill(ctx: CanvasRenderingContext2D, progress: number, time: numb
     log(ctx, -23, 4);
     log(ctx, -27, 10);
     log(ctx, -18, 16);
-    plankStack(ctx, built ? 6 + 2*Math.sin(time*3) : 6, 8);
+    if (time !== null) plankStack(ctx, built ? 6 + 2*Math.sin(time*3) : 6, 8);
   });
 }
 
-function drawFurnace(ctx: CanvasRenderingContext2D, progress: number, time: number, built: boolean): void {
+function drawFurnace(ctx: CanvasRenderingContext2D, progress: number, time: number | null, built: boolean): void {
   // Peça 1: Base de pedra/tijolo
   placePart(ctx, progress, 0.0, 0.2, () => {
     block(ctx, -23, 9, 38, 6, 13, BRICK);
@@ -223,6 +218,7 @@ function drawFurnace(ctx: CanvasRenderingContext2D, progress: number, time: numb
     block(ctx, -18, 1, 11, 8, 12, BRICK);
     block(ctx, 4, 1, 11, 8, 12, BRICK);
     ellipse(ctx, -1.5, 6.5, 5.2, 3.2, '#2d241e');
+    if (time === null) return;
     const emberPulse = built ? 0.75 + 0.25 * Math.sin(time * 6) : 0.35;
     ctx.save();
     ctx.globalAlpha *= emberPulse;
@@ -239,10 +235,7 @@ function drawFurnace(ctx: CanvasRenderingContext2D, progress: number, time: numb
     ctx.fillRect(-18, -8.5, 33, 2);
     ctx.strokeStyle='#372e2c';ctx.lineWidth=1;
     paint(ctx,'M-10 9V0Q-1 -12 7 0V9Z','#4a302d');
-    ctx.save();ctx.translate(-1,8);ctx.scale(1,built ? 1+.13*Math.sin(time*9)+.1*Math.cos(time*14):.5);
-    paint(ctx,'M-7 0Q-8 -5 -4 -9L-3 -5 1 -13 3 -6 6 -8 6 0Z','#e56932',false);
-    paint(ctx,'M-4 0L0 -7 1 -3 3 -5 4 0Z','#ffe487',false);
-    ctx.restore();
+    if (time !== null) drawFire(ctx, time, built);
   });
 
   // Peça 4: Fuste da chaminé
@@ -257,12 +250,7 @@ function drawFurnace(ctx: CanvasRenderingContext2D, progress: number, time: numb
     block(ctx, -4, -40, 18, 5, 9, BRICK);
     ellipse(ctx, 9, -43, 5, 1.8, '#3d3732');
     line(ctx,'M0 -31H9M5 -35V-31M6 -26V-21M-18 -11H15M-14 -14V-11M4 -11V-8','#534031',.92);
-    if (built) for (let i=0;i<4;i++) {
-      const u = (time*.54+i*.25)%1;
-      ctx.save();ctx.globalAlpha *= .56*Math.sin(Math.PI*u);
-      oval(ctx,9+u*11+Math.sin(u*7)*3,-43-u*31,3+u*6,2.2+u*5,'#ebddc7');
-      ctx.restore();
-    }
+    if (time !== null) drawSmoke(ctx, time, built);
   });
 }
 
@@ -294,7 +282,7 @@ function drawGear(ctx: CanvasRenderingContext2D, angle: number): void {
 function drawGearWorkshop(
   ctx: CanvasRenderingContext2D,
   progress: number,
-  time: number,
+  time: number | null,
   built: boolean
 ): void {
   // Peça 1: Plataforma/base da oficina
@@ -317,10 +305,7 @@ function drawGearWorkshop(
     block(ctx,-21,-30,30,19,5,TIMBER_DARK);
     block(ctx,-24,-33,37,4,6,WOOD);
     line(ctx,'M-18 -25H5M-14 -24V-17M-8 -25V-19M-3 -24V-15','#eab76d',1.55);
-    ctx.save();ctx.translate(-12,-11);ctx.scale(.7,.7);
-    drawGear(ctx,built ? -time*1.57 : 0);
-    ctx.restore();
-    drawGear(ctx, built ? time * 1.1 : 0);
+    if (time !== null) drawGears(ctx, time, built);
   });
 
   // Peça 4: Bigorna / bloco metálico de acabamento
@@ -368,7 +353,7 @@ function drawDroneFrame(ctx: CanvasRenderingContext2D, time: number, built: bool
 function drawDroneStation(
   ctx: CanvasRenderingContext2D,
   progress: number,
-  time: number,
+  time: number | null,
   built: boolean
 ): void {
   // Peça 1: Plataforma de pouso
@@ -396,16 +381,11 @@ function drawDroneStation(
     block(ctx,10,-28,22,4,5,TIMBER_DARK);
     line(ctx,'M21 -29V-42','#524133',2);
     oval(ctx,21,-42,2.7,2.7,'#e6924c');
-    glint(ctx,21,-42,2+2*Math.sin(time*4));
-    for(let i=0;i<3;i++) oval(ctx,17+i*4,-18,1.6,2,Math.sin(time*3-i)>.2?'#99ecd2':'#394756');
-    ctx.save();
-    ctx.translate(0,built ? -3+Math.sin(time*3)*2 : 0);
-    drawDroneFrame(ctx, time, built);
-    ctx.restore();
+    if (time !== null) drawStationMotion(ctx, time, built);
   });
 }
 
-function drawDock(ctx: CanvasRenderingContext2D, progress: number, time: number): void {
+function drawDock(ctx: CanvasRenderingContext2D, progress: number, time: number | null): void {
   // Peças 1..3: Seções do píer de madeira em sequência
   for (let i = 0; i < 3; i++) {
     const start = i * 0.2;
@@ -425,16 +405,7 @@ function drawDock(ctx: CanvasRenderingContext2D, progress: number, time: number)
   placePart(ctx, progress, 0.85, 1.0, () => {
     block(ctx, -29, -10, 12, 4, 6, METAL);
     block(ctx, 20, -15, 12, 4, 6, METAL);
-    ctx.strokeStyle = BRASS.front;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-23, -8);
-    ctx.quadraticCurveTo(0, -2+Math.sin(time*2), 26, -13);
-    ctx.stroke();
-    line(ctx,'M-24 -10V-27 M-25 9H-16M23 5H32M-25 6H-16M23 8H32','#ffe0a2',1.5);
-    ctx.save();ctx.translate(-24,-27);ctx.rotate(Math.sin(time*3)*.15);
-    paint(ctx,'M0 0L-14 -3 -10 2 -15 5 0 6Z','#af5033',false);
-    ctx.restore();
+    if (time !== null) drawDockMotion(ctx, time);
   });
 }
 
@@ -653,6 +624,7 @@ function paintSiteSign(ctx: CanvasRenderingContext2D, lines: string[], width: nu
 }
 
 export interface ConstructionDrawOptions {
+  baseOnly?: boolean;
   time?: number;
   built?: boolean;
 }
@@ -663,7 +635,7 @@ export function drawConstructionSite(
   progress: number,
   options: ConstructionDrawOptions = {}
 ): void {
-  const time = options.time ?? 0;
+  const time = options.baseOnly ? null : options.time ?? 0;
   const built = options.built ?? progress >= 1;
 
   ctx.save();
@@ -689,12 +661,7 @@ export function drawConstructionSite(
       break;
     case 'tradingPost':
       drawTradingPost(ctx, progress);
-      if (built) {
-        glint(ctx,-19,-16,3.1+Math.sin(time*3));
-        ctx.translate(18,-45);ctx.rotate(.12*Math.cos(time*2.6));
-        paint(ctx,'M0 0L9 5 20 2 16 6 19 10 9 12 0 6Z','#c7593d',false);
-        line(ctx,'M2 4L10 8 15 6','#ffd18d',1.3);
-      }
+      if (time !== null && built) drawTradingFlag(ctx, time);
       break;
     default:
       drawDefenseStructure(ctx, bp.id, progress, time);
@@ -702,5 +669,99 @@ export function drawConstructionSite(
 
   if (!built) drawSiteSign(ctx, bp.name);
 
+  ctx.restore();
+}
+
+function drawSawMotion(ctx: CanvasRenderingContext2D, time: number, built: boolean): void {
+  const spin = built ? time * 3.1 + .32*Math.sin(time*3) : 0;
+  drawSawBlade(ctx, 17, -18, 10, spin);
+  if(built) for(let i=0;i<4;i++) {
+    const f = (time*1.7+i*.25)%1;
+    oval(ctx,7-14*f,-12-6*Math.sin(f*Math.PI)+15*f,1,.64,'#ffda8a',spin+i);
+  }
+}
+
+function drawFire(ctx: CanvasRenderingContext2D, time: number, built: boolean): void {
+  ctx.save();ctx.translate(-1,8);ctx.scale(1,built ? 1+.13*Math.sin(time*9)+.1*Math.cos(time*14):.5);
+  paint(ctx,'M-7 0Q-8 -5 -4 -9L-3 -5 1 -13 3 -6 6 -8 6 0Z','#e56932',false);
+  paint(ctx,'M-4 0L0 -7 1 -3 3 -5 4 0Z','#ffe487',false);
+  ctx.restore();
+}
+
+function drawSmoke(ctx: CanvasRenderingContext2D, time: number, built: boolean): void {
+  if (built) for (let i=0;i<4;i++) {
+    const u = (time*.54+i*.25)%1;
+    ctx.save();ctx.globalAlpha *= .56*Math.sin(Math.PI*u);
+    oval(ctx,9+u*11+Math.sin(u*7)*3,-43-u*31,3+u*6,2.2+u*5,'#ebddc7');
+    ctx.restore();
+  }
+}
+
+function drawGears(ctx: CanvasRenderingContext2D, time: number, built: boolean): void {
+  ctx.save();ctx.translate(-12,-11);ctx.scale(.7,.7);
+  drawGear(ctx,built ? -time*1.57 : 0);
+  ctx.restore();
+  drawGear(ctx, built ? time * 1.1 : 0);
+}
+
+function drawStationMotion(ctx: CanvasRenderingContext2D, time: number, built: boolean): void {
+  glint(ctx,21,-42,2+2*Math.sin(time*4));
+  for(let i=0;i<3;i++) oval(ctx,17+i*4,-18,1.6,2,Math.sin(time*3-i)>.2?'#99ecd2':'#394756');
+  ctx.save();
+  ctx.translate(0,built ? -3+Math.sin(time*3)*2 : 0);
+  drawDroneFrame(ctx, time, built);
+  ctx.restore();
+}
+
+function drawDockMotion(ctx: CanvasRenderingContext2D, time: number): void {
+  ctx.strokeStyle = BRASS.front;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-23, -8);
+  ctx.quadraticCurveTo(0, -2+Math.sin(time*2), 26, -13);
+  ctx.stroke();
+  line(ctx,'M-24 -10V-27 M-25 9H-16M23 5H32M-25 6H-16M23 8H32','#ffe0a2',1.5);
+  ctx.save();ctx.translate(-24,-27);ctx.rotate(Math.sin(time*3)*.15);
+  paint(ctx,'M0 0L-14 -3 -10 2 -15 5 0 6Z','#af5033',false);
+  ctx.restore();
+}
+
+function drawTradingFlag(ctx: CanvasRenderingContext2D, time: number): void {
+  glint(ctx, -19, -16, 3.1 + Math.sin(time * 3));
+  ctx.translate(18, -45);
+  ctx.rotate(.12 * Math.cos(time * 2.6));
+  paint(ctx, 'M0 0L9 5 20 2 16 6 19 10 9 12 0 6Z', '#c7593d', false);
+  line(ctx, 'M2 4L10 8 15 6', '#ffd18d', 1.3);
+}
+
+// As partes em movimento ficam sobre a base pronta. Durante a obra, placePart
+// ainda aplica a posição e a opacidade de cada etapa ao conjunto completo.
+export function drawConstructionMotion(ctx: CanvasRenderingContext2D, bp: BlueprintConfig, time: number): void {
+  ctx.save();
+  ctx.translate(bp.x + bp.w / 2, bp.y + bp.h / 2);
+  switch (bp.id) {
+    case 'sawmill':
+      drawSawMotion(ctx, time, true);
+      plankStack(ctx, 6 + 2 * Math.sin(time * 3), 8);
+      break;
+    case 'furnace':
+      drawFire(ctx, time, true);
+      drawSmoke(ctx, time, true);
+      break;
+    case 'gearWorkshop':
+      drawGears(ctx, time, true);
+      break;
+    case 'droneStation':
+      drawStationMotion(ctx, time, true);
+      break;
+    case 'airshipDock':
+      drawDockMotion(ctx, time);
+      break;
+    case 'tradingPost':
+      drawTradingFlag(ctx, time);
+      break;
+    default:
+      drawDefenseMotion(ctx, bp.id, time);
+  }
   ctx.restore();
 }

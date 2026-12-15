@@ -2,7 +2,7 @@ import { paint, line, oval, glint } from './illustration.ts';
 
 type Ctx = CanvasRenderingContext2D;
 
-export function drawOreVein(ctx: Ctx, celestial: boolean, time: number, phase: number, damage: number): void {
+export function drawOreBed(ctx: Ctx, celestial: boolean, phase: number, damage: number): void {
   const metal = celestial ? '#51bfb5' : '#c7663f';
   const shine = celestial ? '#cefff1' : '#ffbf67';
   ctx.save();
@@ -39,14 +39,22 @@ export function drawOreVein(ctx: Ctx, celestial: boolean, time: number, phase: n
   }
   if (damage > 0.2) line(ctx, 'M-4 -17L1 -13 -3 -9 0 1 6 5 4 12', '#232534', 1.4);
   if (damage > 0.58) line(ctx, 'M-20 -3L-14 -2 -10 3 0 1 8 -2 11 1 17 -2', '#232534', 1.8);
+  ctx.restore();
+}
+
+export function drawOreHighlights(ctx: Ctx, celestial: boolean, time: number, phase: number, damage: number): void {
+  ctx.save();
+  ctx.scale(Math.sin(phase) >= 0 ? 1 : -1, 1);
   if (celestial) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = damage > .58 ? 1.8 : 1.4;
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.translate(side * 18, -19 + 3 * Math.sin(time * 1.9 + phase + side));
       ctx.rotate(side * 0.35 + 0.14 * Math.sin(time + phase));
       ctx.strokeStyle = '#203742';
-      paint(ctx, 'M0 -7L4 -2 1 5 -4 1 -4 -4Z', metal);
-      paint(ctx, 'M0 -7L0 1 -4 -4Z', shine, false);
+      paint(ctx, 'M0 -7L4 -2 1 5 -4 1 -4 -4Z', '#51bfb5');
+      paint(ctx, 'M0 -7L0 1 -4 -4Z', '#cefff1', false);
       ctx.restore();
     }
   }
@@ -54,16 +62,44 @@ export function drawOreVein(ctx: Ctx, celestial: boolean, time: number, phase: n
   ctx.restore();
 }
 
-function silk(ctx: Ctx, t: number): void {
+function silk(ctx: Ctx, t?: number): void {
   ctx.strokeStyle = '#483458';
   ctx.lineWidth = 1;
   paint(ctx, 'M0 4C-6 2 -7 -3 -4 -6L-2 -4Q-4 -8 1 -10Q0 -6 4 -6L4 -8Q9 -1 0 4Z', '#bf80ba');
   paint(ctx, 'M-4 -4Q-1 0 0 -6Q2 -3 4 -4Q4 0 1 2L-1 0Z', '#f2bfdd', false);
   line(ctx, 'M0 2Q-3 -2 0 -7M0 2Q2 -3 4 -4', '#ffebd1', 0.72);
-  glint(ctx, 0, -6, 2.1 + Math.sin(t * 2.4));
+  if (t !== undefined) glint(ctx, 0, -6, 2.1 + Math.sin(t * 2.4));
 }
 
-export function drawEtherFiber(ctx: Ctx, time: number, phase: number, damage: number): void {
+function drawStem(ctx: Ctx, h: number): void {
+  ctx.strokeStyle = '#423959';
+  ctx.lineWidth = 3.3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(-5, -h * 0.5, 0, -h);
+  ctx.stroke();
+  ctx.strokeStyle = '#8cbeb0';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+let fiberStem: HTMLCanvasElement | undefined;
+function getFiberStem(): HTMLCanvasElement {
+  if (fiberStem) return fiberStem;
+  const canvas = document.createElement('canvas');
+  canvas.width = 40;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(2, 0, 0, 2, 20, 88);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  drawStem(ctx, 32);
+  ctx.translate(0, -32);
+  silk(ctx);
+  fiberStem = canvas;
+  return canvas;
+}
+
+export function drawEtherFiber(ctx: Ctx, time: number, phase: number, damage: number, scale = 0): void {
   ctx.save();
   oval(ctx, 2, 10, 25, 8, '#14263c52');
   ctx.lineJoin = 'round';
@@ -75,18 +111,15 @@ export function drawEtherFiber(ctx: Ctx, time: number, phase: number, damage: nu
     ctx.translate(i * 3, 10);
     ctx.rotate(i * 0.31 + 0.097 * sway + 0.032 * Math.cos(time * 3.4 + phase));
     const h = 35 - Math.abs(i) * 6 + 3 * Math.cos(phase + i);
-    ctx.strokeStyle = '#423959';
-    ctx.lineWidth = 3.3;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(-5, -h * 0.5, 0, -h);
-    ctx.stroke();
-    ctx.strokeStyle = '#8cbeb0';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.translate(0, -h);
-    ctx.rotate(sway * 0.13);
-    silk(ctx, time + i);
+    if (scale > 0 && scale <= 1) {
+      ctx.drawImage(getFiberStem(), -10, -h - 12, 20, h + 16);
+      glint(ctx, 0, -h - 6, 2.1 + Math.sin((time + i) * 2.4));
+    } else {
+      drawStem(ctx, h);
+      ctx.translate(0, -h);
+      ctx.rotate(sway * 0.13);
+      silk(ctx, time + i);
+    }
     ctx.restore();
   }
   ctx.strokeStyle = '#253d4b';

@@ -1,6 +1,6 @@
 import { paint, line, oval, glint } from './illustration.ts';
 
-export function paintAirship(ctx: CanvasRenderingContext2D, time: number): void {
+function paintHull(ctx: CanvasRenderingContext2D): void {
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -62,6 +62,29 @@ export function paintAirship(ctx: CanvasRenderingContext2D, time: number): void 
     oval(ctx, x, y, 1.9, 1.8, '#453933');
     oval(ctx, x, y, 1.21, 1.15, '#f4bd70');
   }
+  ctx.restore();
+}
+
+let hull: HTMLCanvasElement | undefined;
+
+export function paintAirship(ctx: CanvasRenderingContext2D, time: number, scale = 0): void {
+  if (scale > 0 && scale <= 2 && ctx.globalAlpha === 1) {
+    if (!hull) {
+      hull = document.createElement('canvas');
+      hull.width = 256;
+      hull.height = 164;
+      const raster = hull.getContext('2d')!;
+      raster.setTransform(2, 0, 0, 2, 128, 104);
+      paintHull(raster);
+    }
+    ctx.drawImage(hull, -64, -52, 128, 82);
+  } else paintHull(ctx);
+
+  ctx.save();
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.strokeStyle = '#50493b';
+  ctx.lineWidth = 1.04;
+  const panel = (d: string, fill: string, edge = true) => paint(ctx, d, fill, edge);
   ctx.save();
   ctx.translate(-55, -31);
   ctx.rotate(0.12 * Math.sin(time * 4));

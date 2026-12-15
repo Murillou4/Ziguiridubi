@@ -559,6 +559,37 @@ function desenharFolhas(ctx: CanvasRenderingContext2D, cfg: ConfigArvore, t: num
 // Motor comum às duas árvores
 // ============================================================================
 
+const bases = new WeakMap<ConfigArvore, { canvas: HTMLCanvasElement; scale: number }>();
+
+function desenharBase(ctx: CanvasRenderingContext2D, cfg: ConfigArvore, tx: number, comSombra: boolean): void {
+  if (comSombra) {
+    const spread = cfg.altRef / CFG_GRANDE.altRef;
+    oval(ctx, 13*spread, 4, 33*spread, 12*spread, '#18383c44', .13);
+    desenharSombraContato(ctx, cfg);
+  }
+  cfg.tronco(ctx, tx);
+}
+
+function desenharBaseEmRepouso(ctx: CanvasRenderingContext2D, cfg: ConfigArvore, tx: number, scale: number): void {
+  let base = bases.get(cfg);
+  if (base?.scale !== scale) {
+    const canvas = base?.canvas ?? document.createElement('canvas');
+    canvas.width = Math.ceil(82 * scale);
+    canvas.height = Math.ceil(56 * scale);
+    const raster = canvas.getContext('2d')!;
+    raster.setTransform(scale, 0, 0, scale, 34 * scale, 37 * scale);
+    raster.lineJoin = 'round';
+    desenharBase(raster, cfg, 0, true);
+    base = { canvas, scale };
+    bases.set(cfg, base);
+  }
+  // A inclinação mantém as raízes fixas. Ao receber golpes o tronco volta ao caminho completo.
+  ctx.save();
+  ctx.transform(1, 0, -tx / (cfg === CFG_GRANDE ? 34 : 28), 1, 0, 0);
+  ctx.drawImage(base.canvas, -34, -37, base.canvas.width / scale, base.canvas.height / scale);
+  ctx.restore();
+}
+
 function desenharArvore(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -581,19 +612,15 @@ function desenharArvore(
   ctx.scale(escala, escala);
   ctx.lineJoin = "round";
 
-  if (comSombra) {
-    const spread = cfg.altRef / CFG_GRANDE.altRef;
-    oval(ctx, 13*spread, 4, 33*spread, 12*spread, '#18383c44', .13);
-    desenharSombraContato(ctx, cfg);
-  }
-
   calcularDeslocamentos(cfg, t, near, active);
 
   // Tronco: base fixa; o topo acompanha o balanço e treme na coleta.
   const tx = 0.45 * balancoX(t, active, 0.6, 0.2) + active * Math.sin(t * W_TREMOR) * 1.2;
-  cfg.tronco(ctx, tx);
+  const rasterScale = opts?.rasterScale && opts.rasterScale * escala;
+  if (rasterScale && comSombra && !active) desenharBaseEmRepouso(ctx, cfg, tx, Math.max(1, rasterScale));
+  else desenharBase(ctx, cfg, tx, comSombra);
 
-  desenharCopa(ctx, cfg, near, state.fruitSeed, opts?.rasterScale && opts.rasterScale * escala);
+  desenharCopa(ctx, cfg, near, state.fruitSeed, rasterScale);
   desenharFolhas(ctx, cfg, t, active);
 
   ctx.restore();

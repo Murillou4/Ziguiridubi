@@ -85,6 +85,29 @@ function drawRotor(ctx: Ctx, phase: number): void {
   ctx.restore();
 }
 
+const ROTOR_FRAMES = 96;
+const ROTOR_WIDTH = 52;
+const ROTOR_HEIGHT = 18;
+let rotorSheet: HTMLCanvasElement | undefined;
+
+function drawSmallRotor(ctx: Ctx, phase: number): void {
+  // Uma volta inteira preserva as duas cores das pás. As 96 orientações
+  // mantêm o erro na ponta abaixo de um pixel na escala de jogo.
+  if (!rotorSheet) {
+    rotorSheet = document.createElement('canvas');
+    rotorSheet.width = 12 * ROTOR_WIDTH * 2;
+    rotorSheet.height = 8 * ROTOR_HEIGHT * 2;
+    const raster = rotorSheet.getContext('2d')!;
+    for (let i = 0; i < ROTOR_FRAMES; i++) {
+      raster.setTransform(2, 0, 0, 2, (i % 12 * ROTOR_WIDTH + 27) * 2, (Math.floor(i / 12) * ROTOR_HEIGHT + 29) * 2);
+      drawRotor(raster, i * 2 * Math.PI / ROTOR_FRAMES);
+    }
+  }
+  const frame = Math.round(phase * ROTOR_FRAMES / (2 * Math.PI)) % ROTOR_FRAMES;
+  ctx.drawImage(rotorSheet, frame % 12 * ROTOR_WIDTH * 2, Math.floor(frame / 12) * ROTOR_HEIGHT * 2,
+    ROTOR_WIDTH * 2, ROTOR_HEIGHT * 2, -27, -29, ROTOR_WIDTH, ROTOR_HEIGHT);
+}
+
 function drawToolArm(ctx: Ctx, kind: DroneKind, working: boolean, workTimer: number): void {
   const stroke = working ? Math.sin(Math.PI * (1 - Math.min(1, Math.max(0, workTimer) / .34))) : 0;
   const jointX = 13 + stroke * 4 - 1.3*Math.sin(stroke*Math.PI);
@@ -255,7 +278,7 @@ export function paintDronePortrait(ctx: Ctx): void {
 
 export class DroneRenderer {
   private readonly heading = new WeakMap<DroneEntity, number>();
-  private readonly bodies = new Map<DroneKind, { canvas: HTMLCanvasElement; scale: number }>();
+  private readonly bodies = new Map<string, { canvas: HTMLCanvasElement; scale: number }>();
   private lastScale = 0;
 
   renderDrones(ctx: Ctx, drones: readonly DroneEntity[], worldTime: number, view?: ViewRect, scale = 0, reducedMotion = false): void {
@@ -287,28 +310,31 @@ export class DroneRenderer {
       ctx.rotate(.08*Math.sin(phase-.7));
       drawCargo(ctx, drone);
       ctx.restore();
-      drawToolArm(ctx, drone.kind, working, drone.workTimer);
-      if (rasterScale > 0) this.renderBody(ctx, drone.kind, rasterScale);
+      if (working || !rasterScale) drawToolArm(ctx, drone.kind, working, drone.workTimer);
+      if (rasterScale > 0) this.renderBody(ctx, drone.kind, rasterScale, working);
       else drawBody(ctx, drone.kind);
       drawBodyLight(ctx, time);
-      drawRotor(ctx, time * 29);
+      if (rasterScale && rasterScale <= 1.25) drawSmallRotor(ctx, time * 29);
+      else drawRotor(ctx, time * 29);
       ctx.restore();
     }
   }
 
-  private renderBody(ctx: Ctx, kind: DroneKind, scale: number): void {
+  private renderBody(ctx: Ctx, kind: DroneKind, scale: number, working: boolean): void {
     const left = -19;
     const top = -23;
-    let layer = this.bodies.get(kind);
+    const key = working ? kind : kind + '-travel';
+    let layer = this.bodies.get(key);
     if (layer?.scale !== scale) {
       const canvas = layer?.canvas ?? document.createElement('canvas');
-      canvas.width = Math.ceil(40 * scale);
+      canvas.width = Math.ceil(51 * scale);
       canvas.height = Math.ceil(40 * scale);
       const raster = canvas.getContext('2d')!;
       raster.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+      if (!working) drawToolArm(raster, kind, false, 0);
       drawBody(raster, kind);
       layer = { canvas, scale };
-      this.bodies.set(kind, layer);
+      this.bodies.set(key, layer);
     }
     const { canvas } = layer;
     ctx.drawImage(canvas, left, top, canvas.width / scale, canvas.height / scale);

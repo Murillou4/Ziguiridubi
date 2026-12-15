@@ -5,7 +5,7 @@ import { GameState } from '../domain/types.ts';
 import { AIRSHIP_DOCK_POSITION, BlueprintConfig, BridgeLayout, isBlueprintUnlocked, resolveBridgeLayout } from '../config/buildings.ts';
 import { roundRect } from './WorldRenderer.ts';
 import { drawMerchantStall, drawWarehouse, drawShopDetails, PropState } from './world-props.ts';
-import { drawConstructionSite } from './world-construction.ts';
+import { drawConstructionMotion, drawConstructionSite } from './world-construction.ts';
 import { PLAZA_BUILDING_BASE_OFFSET } from '../gameplay/world-collision.ts';
 import { intersectsView } from './view-bounds.ts';
 import type { ViewRect } from './world-terrain.ts';
@@ -65,6 +65,7 @@ interface PropLayer {
 }
 
 export class BuildingRenderer {
+  private readonly projects = new WeakMap<BlueprintConfig, PropLayer & { frame: number; emphasized: boolean; built: boolean }>();
   // Four appearances at the last rasterized zoom. Do not allocate while zoom is moving.
   private readonly propLayers = new Map<string, PropLayer>();
   private propScale = 0;
@@ -97,13 +98,40 @@ export class BuildingRenderer {
     // Inclui placas, sombras, cabos e o dirigível atracado acima da obra.
     if (!intersectsView(view, bp.x - 110, bp.y - 110, bp.x + bp.w + 110, bp.y + bp.h + 65)) return;
 
-    if (bp.isBridge) {
-      this.drawBridge(ctx, bp, progress, options, showGuides, !!built);
-      return;
-    }
-
     const time = options.reducedMotion ? 0 : options.worldTime;
-    drawConstructionSite(ctx, bp, progress, { time, built });
+    const draw = (target: CanvasRenderingContext2D, baseOnly = false) => {
+      if (bp.isBridge) this.drawBridge(target, bp, progress, options, showGuides, !!built);
+      else drawConstructionSite(target, bp, progress, { time, built, baseOnly });
+    };
+    const scale = this.propScale;
+    if (scale && scale === this.previousPropScale && scale <= (bp.isBridge ? 1.5 : 3) && progress === (built ? 1 : 0)) {
+      // O balanço do cenário muda devagar à distância. Distribua as atualizações
+      // entre quadros sem atrasar progresso, guias, dirigível ou barras de produção.
+      const rate = bp.isBridge ? 12 : 0;
+      const frame = Math.floor(time * rate * Math.min(1, Math.max(.5, scale)) + (bp.x * .13 + bp.y * .17) % 1);
+      const emphasized = options.nearbyBlueprintId === bp.id || options.trackedBlueprintId === bp.id;
+      let layer = this.projects.get(bp);
+      const x = bp.isBridge ? bp.x - 32 : bp.x + bp.w / 2 - 82;
+      const y = bp.isBridge ? bp.y - 54 : bp.y + bp.h / 2 - 106;
+      if (layer?.scale !== scale || layer.frame !== frame || layer.emphasized !== emphasized || layer.built !== !!built) {
+        const canvas = layer?.canvas ?? document.createElement('canvas');
+        const raster = canvas.getContext('2d')!;
+        if (layer?.scale !== scale) {
+          canvas.width = Math.ceil((bp.isBridge ? bp.w + 64 : 164) * scale);
+          canvas.height = Math.ceil((bp.isBridge ? bp.h + 86 : 144) * scale);
+        } else raster.clearRect(0, 0, canvas.width, canvas.height);
+        raster.save();
+        raster.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+        draw(raster, !!built);
+        raster.restore();
+        layer = { canvas, scale, frame, emphasized, built: !!built };
+        this.projects.set(bp, layer);
+      }
+      const { canvas } = layer;
+      ctx.drawImage(canvas, x, y, canvas.width / scale, canvas.height / scale);
+      if (built && !bp.isBridge) drawConstructionMotion(ctx, bp, time);
+    } else draw(ctx);
+    if (bp.isBridge) return;
     if (built && bp.id === 'airshipDock' && progress > .86 && (!state.airship.activeRouteId || state.airship.completed)) {
       this.drawAirship(ctx, time, (progress - .86) / (1 - .86));
     }
@@ -605,7 +633,7 @@ export class BuildingRenderer {
     ctx.rotate(.027*Math.sin(worldTime*1.6) - .082*Math.sin(offsetX/360*Math.PI));
     ctx.scale(scale, scale);
 
-    paintAirship(ctx, worldTime);
+    paintAirship(ctx, worldTime, this.propScale * scale);
     ctx.restore();
   }
 }

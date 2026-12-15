@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 
 const profiles = {
   desktop: { viewport: { width: 1440, height: 900 } },
+  fullhd: { viewport: { width: 1920, height: 1080 } },
   compact: { viewport: { width: 390, height: 667 }, isMobile: true, hasTouch: true }
 };
 const scenarios = {
@@ -228,11 +229,17 @@ async function measure(page, { uncapped, profile, motion, warmup, seconds }) {
     const reset = [];
     let recording = false;
     let onCanvasFrame;
+    let contextLosses = 0;
+    const lost = () => { contextLosses++; };
+    renderer.canvas.addEventListener('contextlost', lost);
+    reset.push(() => renderer.canvas.removeEventListener('contextlost', lost));
+    // render() também retorna enquanto o contexto está suspenso, sem pintar.
+    const ready = () => !renderer.canvas.hasAttribute('data-frame-pending') && !renderer.contextLost;
     if (uncapped) {
       const render = renderer.render;
       renderer.render = function (...params) {
         const result = render.apply(this, params);
-        onCanvasFrame?.(performance.now());
+        if (onCanvasFrame && ready()) onCanvasFrame(performance.now());
         return result;
       };
       reset.push(() => { renderer.render = render; });
@@ -307,13 +314,14 @@ async function measure(page, { uncapped, profile, motion, warmup, seconds }) {
           onCanvasFrame = sample;
         } else {
           function sampleAnimationFrame(now) {
-            if (!sample(now)) sampleFrame = requestAnimationFrame(sampleAnimationFrame);
+            if (!ready() || !sample(now)) sampleFrame = requestAnimationFrame(sampleAnimationFrame);
           }
           sampleFrame = requestAnimationFrame(sampleAnimationFrame);
         }
       });
       return {
         intervals,
+        contextLosses,
         timings,
         scene: {
           url: location.href,
@@ -350,7 +358,7 @@ if (args.help) {
   --warmup N            Aquecimento em segundos (padrão 1)
   --runs N              Repetições por cenário (padrão 1)
   --seed N              Seed do mundo (padrão 384567205)
-  --profiles LISTA      desktop,compact ou all (padrão desktop)
+  --profiles LISTA      desktop,fullhd,compact ou all (padrão desktop)
   --dprs LISTA          1,2 ou all (padrão 1)
   --scenarios LISTA     start-day,advanced-day,advanced-night,advanced-storm ou all
   --zooms LISTA         Entre 0.25 e 3, ou all para 0.25,1,3 (padrão 1,3)
@@ -397,7 +405,8 @@ for (const directory of [args['trace-dir'], args['snapshot-dir']]) {
 }
 
 // Chromium disables begin-frame limits and GPU VSync with this switch.
-const chromiumArgs = settings.uncapped ? ['--disable-frame-rate-limit'] : [];
+const chromiumArgs = ['--mute-audio'];
+if (settings.uncapped) chromiumArgs.push('--disable-frame-rate-limit');
 const browser = await chromium.launch({ headless: !settings.headed, channel: args.channel, args: chromiumArgs });
 try {
   const cdp = await browser.newBrowserCDPSession();
@@ -441,6 +450,7 @@ try {
                   if (args['trace-dir']) await stopTrace(cdp, join(args['trace-dir'], `${label}.json`));
                 }
                 const { intervals, timings, ...scene } = result;
+                if (result.contextLosses) errors.push(`Contexto Canvas perdido ${result.contextLosses} vez(es).`);
                 const summary = distribute(intervals);
                 const elapsedMs = intervals.reduce((sum, interval) => sum + interval, 0);
                 const fps = intervals.length * 1000 / elapsedMs;

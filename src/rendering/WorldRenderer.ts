@@ -5,13 +5,11 @@ import type { IslandLighting, SkyPalette } from '../core/GameClock.ts';
 import { LIGHTNING_RADIUS } from '../config/defense.ts';
 import type { StormStrike } from '../gameplay/StormDefenseSystem.ts';
 import type { WeatherSnapshot } from '../core/RainCycle.ts';
-import { drawIslandCliff, getIslandSurfacePath } from './world-landforms.ts';
 import {
   drawIslandAmbient,
   drawIslandLanternGlow,
-  drawIslandGround,
+  drawIslandLandscape,
   drawIslandGroundFauna,
-  drawIslandHangings,
   FocusPoint,
   ViewRect
 } from './world-terrain.ts';
@@ -124,7 +122,25 @@ export function roundRect(
   ctx.closePath();
 }
 
+function paintCloud(ctx: CanvasRenderingContext2D, paths: readonly Path2D[], palette: CloudPalette, alpha: number): void {
+  ctx.globalAlpha = alpha * .28;
+  ctx.fillStyle = palette.halo;
+  ctx.fill(paths[0]);
+  ctx.globalAlpha = alpha * .72;
+  ctx.fillStyle = palette.shadow;
+  ctx.fill(paths[1]);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = palette.body;
+  ctx.fill(paths[2]);
+  ctx.globalAlpha = alpha * .65;
+  ctx.fillStyle = palette.highlight;
+  ctx.fill(paths[3]);
+}
+
 export class WorldRenderer {
+  private readonly cloudLayers = new WeakMap<Cloud, {
+    canvas: HTMLCanvasElement; paths: readonly Path2D[]; colors: string; alpha: number;
+  }>();
   private readonly cloudPaths = new WeakMap<readonly CloudPuff[], readonly Path2D[]>();
   private lastIslandScale = 0;
   private stars?: { width: number; height: number; layers: Path2D[] };
@@ -327,10 +343,12 @@ export class WorldRenderer {
     worldTime: number = 0,
     view?: ViewRect,
     sky?: SkyPalette,
-    lighting?: IslandLighting
+    lighting?: IslandLighting,
+    scale = 0
   ): void {
     if (clouds.length === 0) return;
     const palette = resolveCloudPalette(sky, lighting);
+    const colors = palette.halo + palette.shadow + palette.body + palette.highlight;
     const baseAlpha = ctx.globalAlpha;
 
     for (const c of clouds) {
@@ -366,25 +384,22 @@ export class WorldRenderer {
       const swell = .023 * Math.sin(worldTime * .53 + c.x * .001 + (c.bobPhase ?? 0));
       ctx.scale(c.scale * (1 + swell), c.scale * (1 - swell));
 
-      // 1. Halo atmosférico externo suave
-      ctx.globalAlpha = baseAlpha * effAlpha * 0.28;
-      ctx.fillStyle = palette.halo;
-      ctx.fill(paths[0]);
-
-      // 2. Base sombreada 2.5D (luz vinda do canto superior esquerdo)
-      ctx.globalAlpha = baseAlpha * effAlpha * 0.72;
-      ctx.fillStyle = palette.shadow;
-      ctx.fill(paths[1]);
-
-      // 3. Corpo principal da nuvem
-      ctx.globalAlpha = baseAlpha * effAlpha;
-      ctx.fillStyle = palette.body;
-      ctx.fill(paths[2]);
-
-      // 4. Realce superior iluminado pelo sol
-      ctx.globalAlpha = baseAlpha * effAlpha * 0.65;
-      ctx.fillStyle = palette.highlight;
-      ctx.fill(paths[3]);
+      if (scale > 0 && scale * c.scale <= 1.5 && c.halfWidth && c.halfHeight) {
+        // As quatro transparências são compostas na ordem original. A posição,
+        // o balanço e a escala continuam independentes da textura.
+        let layer = this.cloudLayers.get(c);
+        if (layer?.paths !== paths || layer.colors !== colors || Math.abs(layer.alpha - effAlpha) > .001) {
+          const canvas = layer?.canvas ?? document.createElement('canvas');
+          canvas.width = Math.ceil(c.halfWidth) * 2;
+          canvas.height = Math.ceil(c.halfHeight) * 2;
+          const raster = canvas.getContext('2d')!;
+          raster.translate(canvas.width / 2, canvas.height / 2);
+          paintCloud(raster, paths, palette, effAlpha);
+          layer = { canvas, paths, colors, alpha: effAlpha };
+          this.cloudLayers.set(c, layer);
+        }
+        ctx.drawImage(layer.canvas, -layer.canvas.width / 2, -layer.canvas.height / 2);
+      } else paintCloud(ctx, paths, palette, baseAlpha * effAlpha);
 
       ctx.restore();
     }
@@ -403,25 +418,14 @@ export class WorldRenderer {
   ): void {
     const rasterScale = this.lastIslandScale === scale ? scale : 0;
     this.lastIslandScale = scale;
-    islands.forEach(isl => {
+    islands.forEach((isl, index) => {
       const left = isl.x - isl.w / 2;
       const top = isl.y - isl.h / 2;
       if (view && (left + isl.w < view.x0 || left > view.x1 || top + isl.h + 85 < view.y0 || top > view.y1)) return;
       const unlocked = isl.unlocked(state);
       ctx.save();
       if (!unlocked) ctx.globalAlpha = 0.45;
-      drawIslandCliff(ctx, isl);
-
-      // Raízes e trepadeiras balançando sob o penhasco.
-      drawIslandHangings(ctx, isl, worldTime, view);
-
-      ctx.fillStyle = isl.edgeColor;
-      ctx.fill(getIslandSurfacePath(isl, true));
-
-      ctx.fillStyle = isl.topColor;
-      ctx.fill(getIslandSurfacePath(isl));
-
-      drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes, rasterScale);
+      drawIslandLandscape(ctx, isl, worldTime, view, focus, lighting, nodes, rasterScale, index);
 
       if (lighting) drawIslandLanternGlow(ctx, isl, lighting.lanternGlow, view);
       drawIslandGroundFauna(ctx, isl, unlocked, worldTime, view);
