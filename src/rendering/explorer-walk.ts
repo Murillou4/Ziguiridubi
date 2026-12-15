@@ -57,6 +57,13 @@ export function drawExplorerWalk(
   const [x, y, width, height, waistX, reflected] = WALK_FRAMES[view][index];
   ctx.save();
   if (reflected) ctx.scale(-1, 1);
+  // Let the planted boot roll through each contact while keeping the sole at y = 0.
+  const contact = (stride.distance / FRAME_DISTANCE) % 1;
+  if (!stride.dashing && view === 'right') {
+    const roll = Math.sin(contact*Math.PI);
+    ctx.translate(.58*Math.sin(contact*2*Math.PI),0);
+    ctx.scale(1+.043*roll,1);
+  }
   ctx.drawImage(walkAtlas, x, y, width, height,
     (x - waistX) * ART_SCALE, (1 - height) * ART_SCALE, width * ART_SCALE, height * ART_SCALE);
   ctx.restore();

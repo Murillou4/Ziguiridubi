@@ -171,7 +171,8 @@ export class SceneLighting {
     ctx.globalCompositeOperation = 'screen';
     ctx.globalAlpha = lantern.intensity;
     const warmth = ctx.createRadialGradient(x, y, 0, x, y, LANTERN_RANGE);
-    warmth.addColorStop(0, 'rgba(255,183,100,.18)');
+    warmth.addColorStop(0, 'rgba(255,213,122,.39)');
+    warmth.addColorStop(.11, 'rgba(255,187,90,.20)');
     warmth.addColorStop(.28, 'rgba(255,164,78,.105)');
     warmth.addColorStop(.64, 'rgba(255,157,68,.035)');
     warmth.addColorStop(1, 'rgba(255,131,48,0)');

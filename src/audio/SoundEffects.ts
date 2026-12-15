@@ -35,14 +35,43 @@ export class SoundEffects {
   private lastPickupTime: number = 0;
   private readonly pentatonic = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66];
 
+  private noise(ctx: AudioContext): AudioBufferSourceNode {
+    if (!this.impactNoise) {
+      this.impactNoise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .32), ctx.sampleRate);
+      const samples = this.impactNoise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = this.impactNoise;
+    return source;
+  }
+
+  private sweep(ctx: AudioContext, dest: AudioNode, from: number, to: number, duration: number, level: number): void {
+    const now = ctx.currentTime;
+    const noise = this.noise(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = .85;
+    filter.frequency.setValueAtTime(from, now);
+    filter.frequency.exponentialRampToValueAtTime(to, now + duration);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(level, now + duration * .23);
+    env.gain.exponentialRampToValueAtTime(.0001, now + duration);
+    noise.connect(filter).connect(env).connect(dest);
+    noise.start(now, Math.random() * .05, duration);
+  }
+
   playSwing(ctx: AudioContext, dest: AudioNode): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
+    this.sweep(ctx, dest, 1640, 340, .13, .112);
     osc.frequency.setValueAtTime(175 + Math.random() * 35, now);
     osc.frequency.exponentialRampToValueAtTime(72, now + 0.09);
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.052, now);
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(.045, now + .012);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
     osc.connect(env);
     env.connect(dest);
@@ -56,18 +85,12 @@ export class SoundEffects {
     const pitch = .96 + Math.random() * .08;
     const strength = blocked ? .48 : .92 + Math.random() * .16;
     const length = blocked ? .45 : 1;
-
-    if (!this.impactNoise) {
-      this.impactNoise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .18), ctx.sampleRate);
-      const samples = this.impactNoise.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.impactNoise;
+    const noise = this.noise(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = sound.noiseFrequency * pitch;
+    const center = sound.noiseFrequency * pitch * (blocked ? .63 : 1);
+    filter.frequency.setValueAtTime(center * 1.15, now);
+    filter.frequency.exponentialRampToValueAtTime(center * .72, now + sound.noiseDuration * length);
     filter.Q.value = sound.noiseQ;
     const env = ctx.createGain();
     const decay = sound.noiseDuration * length;
@@ -89,6 +112,8 @@ export class SoundEffects {
 
   playCombat(ctx: AudioContext, dest: AudioNode, kind: 'hit' | 'hurt'): void {
     const hurt = kind === 'hurt';
+    if (hurt) this.sweep(ctx, dest, 720, 140, .17, .19);
+    else this.sweep(ctx, dest, 2200, 510, .075, .16);
     const now = ctx.currentTime;
     this.playImpactTone(ctx, dest, hurt ? 112 : 235, now, 0.12, 0.18);
     this.playImpactTone(ctx, dest, hurt ? 76 : 512, now + 0.025, 0.15, 0.09);
@@ -100,11 +125,12 @@ export class SoundEffects {
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(frequency, start);
-    osc.frequency.exponentialRampToValueAtTime(frequency * .96, start + duration);
+    osc.frequency.exponentialRampToValueAtTime(frequency * (frequency < 410 ? .925 : .997), start + duration);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0, start);
     env.gain.linearRampToValueAtTime(volume, start + .003);
-    env.gain.exponentialRampToValueAtTime(.001, start + duration);
+    env.gain.exponentialRampToValueAtTime(.0002, start + duration);
+    env.gain.linearRampToValueAtTime(0, start + duration + .006);
     osc.connect(env).connect(dest);
     osc.start(start);
     osc.stop(start + duration + .008);
@@ -118,13 +144,14 @@ export class SoundEffects {
     const noteIdx = this.pickupCombo % this.pentatonic.length;
     this.pickupCombo++;
     const freq = this.pentatonic[noteIdx];
+    this.playImpactTone(ctx, dest, freq * 2.01, now + .009, .083, .022);
 
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(freq, now);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.14, now + 0.012);
+    env.gain.linearRampToValueAtTime(.117, now + .008);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     osc.connect(env);
     env.connect(dest);
@@ -134,31 +161,26 @@ export class SoundEffects {
 
   playCoins(ctx: AudioContext, dest: AudioNode): void {
     const now = ctx.currentTime;
-    [1320, 1760, 2093].forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now + idx * 0.04);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.14, now + idx * 0.04);
-      env.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.04 + 0.15);
-      osc.connect(env);
-      env.connect(dest);
-      osc.start(now + idx * 0.04);
-      osc.stop(now + idx * 0.04 + 0.16);
-    });
+    this.playImpactTone(ctx, dest, 1318.51, now, .088, .094);
+    this.playImpactTone(ctx, dest, 1759.84, now + .034, .14, .075);
+    this.playImpactTone(ctx, dest, 2093, now + .093, .21, .064);
+    this.playImpactTone(ctx, dest, 1046.5, now + .098, .17, .04);
   }
 
   playHammerBuild(ctx: AudioContext, dest: AudioNode): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
+    this.sweep(ctx, dest, 920, 230, .078, .17);
+    this.playImpactTone(ctx, dest, 476, now + .013, .11, .062);
+    osc.type = 'triangle';
     osc.frequency.setValueAtTime(220, now);
     osc.frequency.exponentialRampToValueAtTime(80, now + 0.08);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 850;
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.24, now);
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(.19, now + .003);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
     osc.connect(filter);
     filter.connect(env);
@@ -169,16 +191,21 @@ export class SoundEffects {
 
   playAirshipHorn(ctx: AudioContext, dest: AudioNode): void {
     const now = ctx.currentTime;
-    [146.83, 220.00, 293.66].forEach((f) => {
+    this.sweep(ctx, dest, 430, 960, .25, .07);
+    [146.83, 220.00, 293.66].forEach((f, i) => {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.setValueAtTime(f * .967, now);
+      osc.frequency.exponentialRampToValueAtTime(f, now + .1 + i * .024);
+      osc.frequency.exponentialRampToValueAtTime(f * .993, now + .86);
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(520, now);
+      filter.frequency.setValueAtTime(340, now);
+      filter.frequency.exponentialRampToValueAtTime(680, now + .19);
+      filter.frequency.exponentialRampToValueAtTime(305, now + .82);
       const env = ctx.createGain();
       env.gain.setValueAtTime(0.001, now);
-      env.gain.linearRampToValueAtTime(0.16, now + 0.18);
+      env.gain.linearRampToValueAtTime(.15 - i * .019, now + .145 + i * .019);
       env.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
       osc.connect(filter);
       filter.connect(env);
@@ -192,10 +219,12 @@ export class SoundEffects {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
+    this.sweep(ctx, dest, 480, 2750, .21, .195);
     osc.frequency.setValueAtTime(320, now);
     osc.frequency.exponentialRampToValueAtTime(110, now + 0.12);
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.15, now);
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(.095, now + .009);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     osc.connect(env);
     env.connect(dest);
@@ -205,17 +234,10 @@ export class SoundEffects {
 
   playUpgrade(ctx: AudioContext, dest: AudioNode): void {
     const now = ctx.currentTime;
-    [392.00, 493.88, 587.33, 783.99].forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, now + idx * 0.055);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.18, now + idx * 0.055);
-      env.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.35);
-      osc.connect(env);
-      env.connect(dest);
-      osc.start(now + idx * 0.055);
-      osc.stop(now + idx * 0.055 + 0.38);
+    [392, 493.88, 587.33, 783.99].forEach((f, idx) => {
+      const start = now + idx * .049 + idx * idx * .006;
+      this.playImpactTone(ctx, dest, f, start, idx === 3 ? .57 : .29, .115);
+      this.playImpactTone(ctx, dest, f * 2, start + .008, .14, .029);
     });
   }
 }

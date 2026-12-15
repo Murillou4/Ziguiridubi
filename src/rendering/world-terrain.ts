@@ -1,3 +1,4 @@
+import { drawBrushwork, drawPlaza, meadowPatch } from './valley-ground.ts';
 import { drawAnimal, drawAnimalShadow } from './world-fauna.ts';
 import { createBirdMotion, updateShelterBirdWings, updateWorldBird, type BirdMotion } from './world-bird-motion.ts';
 /**
@@ -935,6 +936,24 @@ function createStackedFlower(): Path2D {
   return path;
 }
 
+let daisy: Path2D | undefined;
+let clover: Path2D | undefined;
+let flowerHeart: Path2D | undefined;
+let flowerSpot: Path2D | undefined;
+
+function petals(count: number): Path2D {
+  const shape = new Path2D();
+  const radius = count === 5 ? 2.5 : 3;
+  for (let i = 0; i < count; i++) {
+    const a = i * TAU / count;
+    const px = count === 5 ? Math.cos(a) * 3.1 : i === 2 ? 0 : i === 0 ? -2.2 : 2.2;
+    const py = count === 5 ? Math.sin(a) * 2.8 : i === 2 ? -1.8 : .6;
+    shape.moveTo(px + radius, py);
+    shape.arc(px, py, radius, 0, TAU);
+  }
+  return shape;
+}
+
 function drawFlower(ctx: CanvasRenderingContext2D, f: Flower, t: number, pal: Palette, bend: number): void {
   const sway = Math.sin(t * 1.4 + f.ph) * 1.5 + Math.sin(t * 0.8 + f.x * 0.01) * 1.1 + bend;
   const hx = f.x + sway;
@@ -956,38 +975,20 @@ function drawFlower(ctx: CanvasRenderingContext2D, f: Flower, t: number, pal: Pa
   const pulse = 1 + Math.sin(t * 2.1 + f.ph) * 0.07;
   ctx.save();
   ctx.translate(hx, hy);
-  ctx.scale(f.size, f.size);
+  ctx.rotate(sway * (f.kind === 0 ? .105 : .055));
+  ctx.scale(f.size * .87 * pulse, f.size * .84);
   ctx.fillStyle = col;
-
   if (f.kind === 0) {
-    ctx.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const a = (i * TAU) / 5 + sway * 0.05;
-      const px = Math.cos(a) * 3.1 * pulse;
-      const py = Math.sin(a) * 2.8 * pulse;
-      ctx.moveTo(px + 2.5, py);
-      ctx.arc(px, py, 2.5, 0, TAU);
-    }
-    ctx.fill();
+    ctx.fill(daisy ??= petals(5));
     ctx.fillStyle = '#ffd35c';
-    ctx.beginPath();
-    ctx.arc(0, 0, 1.9, 0, TAU);
-    ctx.fill();
+    ctx.fill(flowerHeart ??= ellipsePath(0, 0, 1.9, 1.9));
   } else if (f.kind === 1) {
-    const r = 3 * pulse;
-    ctx.beginPath();
-    ctx.moveTo(-2.2 + r, 0.6);
-    ctx.arc(-2.2, 0.6, r, 0, TAU);
-    ctx.moveTo(2.2 + r, 0.6);
-    ctx.arc(2.2, 0.6, r, 0, TAU);
-    ctx.moveTo(r, -1.8);
-    ctx.arc(0, -1.8, r, 0, TAU);
-    ctx.fill();
+    ctx.fill(clover ??= petals(3));
   } else {
-    const shape = f.kind === 2 ? (pointedFlower ??= createPointedFlower()) : (stackedFlower ??= createStackedFlower());
-    ctx.scale(pulse, 1);
-    ctx.fill(shape);
+    ctx.fill(f.kind === 2 ? (pointedFlower ??= createPointedFlower()) : (stackedFlower ??= createStackedFlower()));
   }
+  ctx.fillStyle = f.kind === 0 ? '#9e6234' : '#ffefaf';
+  ctx.fill(flowerSpot ??= ellipsePath(-.55, -.65, 1.24, .92));
   ctx.restore();
 }
 
@@ -1016,10 +1017,9 @@ function buildAccentGeometry(a: Accent): AccentGeometry {
     body.bezierCurveTo(-14, tall ? -31 : -21, 5, tall ? -32 : -22, 7, -14);
     body.bezierCurveTo(17, -20, 24, -7, 17, 1);
     body.quadraticCurveTo(0, 9, -19, 1);
-    details.ellipse(-5, tall ? -18 : -13, tall ? 6 : 9, 4.6, -0.55, 0, TAU);
-    details.moveTo(16, -8);
-    details.ellipse(11, -8, 5, 2.8, -0.35, 0, TAU);
-    return { body, bodyColor: '#346647', details, detailsColor: tall ? '#659d56' : '#72a65b' };
+    const leaves = new Path2D('M-18 -4Q-18 -13 -9 -10L-8 -6Q-5 -9 -2 -7L-5 -3Q-11 -1 -16 -6ZM-9 -13Q-6 -22 1 -19L-2 -16Q4 -19 6 -14L1 -15Q-3 -10 -9 -13M4 -7Q7 -15 15 -12L12 -10L17 -9Q14 -4 10 -6L5 -4Z');
+    details.addPath(leaves,{d:tall?1.2:.94});
+    return { body, bodyColor: '#305944', details, detailsColor: tall ? '#6f9c4b' : '#83ae5d' };
   }
 
   if (a.kind === 'crystal') {
@@ -1049,7 +1049,7 @@ function buildAccentGeometry(a: Accent): AccentGeometry {
     details.lineTo(21, -5);
     details.lineTo(12, -2);
     details.closePath();
-    return { body, bodyColor: '#435672', details, detailsColor: '#8699b3' };
+    return { body, bodyColor: '#3a4b65', details, detailsColor: '#91b6c0' };
   }
 
   // Silhueta baixa e faces foscas para diferenciar os afloramentos dos nós de coleta.
@@ -1075,7 +1075,7 @@ function buildAccentGeometry(a: Accent): AccentGeometry {
   rim.moveTo(-2, -1);
   rim.lineTo(7, -5);
   rim.lineTo(13, peak + 1);
-  return { body, bodyColor: '#595647', details, detailsColor: '#94846f', rim };
+  return { body, bodyColor: '#57483e', details, detailsColor: '#af8b69', rim };
 }
 
 function drawAccent(ctx: CanvasRenderingContext2D, a: Accent, t: number): void {
@@ -1125,7 +1125,7 @@ function drawAccent(ctx: CanvasRenderingContext2D, a: Accent, t: number): void {
   ctx.beginPath();
   const sway = Math.sin(t * 1.7 + a.x * 0.04) * 3;
   for (let i = 0; i < 5; i++) {
-    const tip = -7 + i * 5 + sway;
+    const tip = -7 + i * 5 + sway * (.7 + (i % 3) * .24) + Math.sin(t * 2.2 + i);
     const height = 11 + (i % 3) * 6 + a.variant * 5;
     ctx.moveTo((i - 2) * 3, 2);
     ctx.quadraticCurveTo((i - 2) * 3, -height * 0.65, tip, -height);
@@ -1135,7 +1135,7 @@ function drawAccent(ctx: CanvasRenderingContext2D, a: Accent, t: number): void {
   ctx.lineWidth = 3;
   ctx.beginPath();
   for (let i = 1; i < 5; i++) {
-    const tip = -7 + i * 5 + sway;
+    const tip = -7 + i * 5 + sway * (.7 + (i % 3) * .24) + Math.sin(t * 2.2 + i);
     const height = 11 + (i % 3) * 6 + a.variant * 5;
     ctx.moveTo(tip - 2, -height + 4);
     ctx.lineTo(tip + 1, -height - 3);
@@ -1163,9 +1163,10 @@ function mushroomPaths(r: number): NonNullable<Mushroom['paths']> {
 
 function drawMushroom(ctx: CanvasRenderingContext2D, m: Mushroom, t: number): void {
   const paths = m.paths ??= mushroomPaths(m.r);
-  const sq = Math.sin(t * 1.9 + m.ph) * .035;
+  const sq = Math.sin(t * 1.6 + m.ph) * .018;
   ctx.save();
   ctx.translate(m.x, m.y);
+  ctx.transform(1,0,.055 * Math.cos(t * 1.3 + m.x),1,0,0);
   ctx.scale(1 - sq, 1 + sq);
   ctx.fillStyle = 'rgba(20,40,20,0.22)';
   ctx.fill(paths.shadow);
@@ -1173,6 +1174,9 @@ function drawMushroom(ctx: CanvasRenderingContext2D, m: Mushroom, t: number): vo
   ctx.fill(paths.stem);
   ctx.fillStyle = CAP_COLORS[m.cap];
   ctx.fill(paths.cap);
+  ctx.strokeStyle = '#77383172';
+  ctx.lineWidth = .76;
+  ctx.stroke(paths.cap);
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
   ctx.fill(paths.dots);
   ctx.restore();
@@ -1191,7 +1195,7 @@ export function drawIslandHangings(
   if (!islandVisible(isl, view, 80)) return;
   const d = getDecor(isl);
   const pal = d.pal;
-  const base = isl.y + isl.h / 2 + 22;
+  const base = isl.y + isl.h / 2 + 7;
   const baseAlpha = ctx.globalAlpha;
 
   ctx.save();
@@ -1210,7 +1214,7 @@ export function drawIslandHangings(
     ctx.globalAlpha = baseAlpha;
 
     const s1 = Math.sin(t * 1.0 + v.ph + v.x * 0.01) * 3.2;
-    const s2 = Math.sin(t * 1.3 + v.ph + 0.8) * 4.6;
+    const s2 = Math.sin(t + v.ph + v.x * .01 - .48) * 5.9 + Math.cos(t * 1.4 + v.ph);
     const p2x = v.x + s1;
     const p2y = base + v.len * 0.62;
     const p3x = v.x + s2;
@@ -1317,8 +1321,8 @@ function canDrawVegetationWithoutClip(
   const cached = vegetationInsideSurface.get(surface);
   if (cached !== undefined) return cached;
 
-  // The rounded island surface is convex. Include two physical pixels at minimum zoom.
-  const padding = 8;
+  // Keep the whole box beyond the uneven lip, including at the minimum zoom.
+  const padding = 10;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const inside = (left: number, top: number, right: number, bottom: number) =>
@@ -1330,8 +1334,8 @@ function canDrawVegetationWithoutClip(
 
   // Resource footprints only remove decor, so a respawn cannot invalidate these bounds.
   const fits = decor.tufts.every(group => group.every(tuft => {
-    // The wave contributes at most 2.4 and the player's bend at most 8 before height scaling.
-    const sway = 1.04 * tuft.h;
+    // Two waves, gust and player displacement together reach 12.6 before height scaling.
+    const sway = 1.26 * tuft.h;
     let left = tuft.x;
     let top = tuft.y;
     let right = tuft.x;
@@ -1340,7 +1344,7 @@ function canDrawVegetationWithoutClip(
       top = Math.min(top, blade.controlY, blade.endY);
       right = Math.max(right, blade.startX, blade.controlX + sway * blade.controlSway, blade.endX + sway);
     }
-    return inside(left - 1, top - 1, right + 1, tuft.y + 1);
+    return inside(left - 1, top - 1, right + 3, tuft.y + 1);
   })) && decor.flowers.every(f => {
     const width = 9 + 6 * f.size;
     const head = 8 * f.size;
@@ -1357,26 +1361,40 @@ function drawStaticGround(
   ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, pebbles: readonly Pebble[], view?: ViewRect
 ): void {
   drawIslandRelief(ctx, isl);
+  const light = ctx.createLinearGradient(isl.x-isl.w*.38, isl.y-isl.h*.5, isl.x+isl.w*.4, isl.y+isl.h*.5);
+  light.addColorStop(0, '#ffe99145');
+  light.addColorStop(.5, '#ffe89111');
+  light.addColorStop(1, '#132e5145');
+  ctx.fillStyle = light;
+  ctx.fillRect(isl.x-isl.w/2,isl.y-isl.h/2,isl.w,isl.h);
+  ctx.lineWidth = 24;
+  ctx.strokeStyle = '#183c4240';
+  ctx.stroke(getIslandSurfacePath(isl));
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#ffffae54';
+  ctx.stroke(getIslandSurfacePath(isl));
 
   ctx.fillStyle = 'rgba(255,255,215,0.075)';
   for (let i = 0; i < d.patchesLight.length; i++) {
     const p = d.patchesLight[i];
     if (!inView(view, p.x, p.y, p.rx)) continue;
-    ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.ry));
+    ctx.fill(p.path ??= meadowPatch(p.x, p.y, p.rx, p.ry));
   }
   ctx.fillStyle = 'rgba(16,56,30,0.085)';
   for (let i = 0; i < d.patchesDark.length; i++) {
     const p = d.patchesDark[i];
     if (!inView(view, p.x, p.y, p.rx)) continue;
-    ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.ry));
+    ctx.fill(p.path ??= meadowPatch(p.x, p.y, p.rx, p.ry));
   }
 
+  if (isl.id === 'hub') drawPlaza(ctx);
+  drawBrushwork(ctx, isl);
   for (const p of pebbles) {
     if (!inView(view, p.x, p.y, 10)) continue;
     ctx.fillStyle = 'rgba(20,40,20,0.18)';
     ctx.fill(p.shadowPath ??= ellipsePath(p.x + 0.8, p.y + 1.2, p.rx * 1.1, p.rx * 0.55));
-    ctx.fillStyle = '#b3b9a8';
-    ctx.fill(p.path ??= ellipsePath(p.x, p.y, p.rx, p.rx * 0.65));
+    ctx.fillStyle = '#c1b99c';
+    ctx.fill(p.path ??= meadowPatch(p.x, p.y, p.rx, p.rx * .7));
   }
 }
 
@@ -1456,6 +1474,8 @@ export function drawIslandGround(
 
   ctx.lineCap = 'round';
   // The per-tuft phases never change; expand sin(time + phase) once for each wave.
+  // Below two pixels a curved stroke keeps its silhouette and skips triangulating a meadow.
+  const tapered = rasterScale > 1.2;
   const windSin = Math.sin(t * 1.1) * 1.8;
   const windCos = Math.cos(t * 1.1) * 1.8;
   const rippleSin = Math.sin(t * 2.3) * .6;
@@ -1469,15 +1489,23 @@ export function drawIslandGround(
       if (!inView(view, g.x, g.y, 33)) continue;
       const wave = windSin * g.phaseCos + windCos * g.phaseSin +
         rippleSin * g.rippleCos + rippleCos * g.rippleSin;
-      const sway = (wave + bendFrom(g.x, g.y, focus)) * g.h / 10;
+      const gust = Math.max(0, Math.sin(g.x * .012 + g.y * .006 - t * 1.7));
+      const sway = (wave + gust * gust * 2.2 + bendFrom(g.x, g.y, focus)) * g.h / 10;
       for (const blade of g.blades) {
         ctx.moveTo(blade.startX, g.y);
-        ctx.quadraticCurveTo(blade.controlX + sway * blade.controlSway, blade.controlY, blade.endX + sway, blade.endY);
+        const cx = blade.controlX + sway * blade.controlSway;
+        ctx.quadraticCurveTo(cx, blade.controlY, blade.endX + sway, blade.endY);
+        if (tapered) ctx.quadraticCurveTo(cx + 1.8, blade.controlY, blade.startX + 2.3, g.y);
       }
     }
-    ctx.strokeStyle = pal.blades[k];
-    ctx.lineWidth = k === 1 ? 1.8 : 1.5;
-    ctx.stroke();
+    if (tapered) {
+      ctx.fillStyle = pal.blades[k];
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = pal.blades[k];
+      ctx.lineWidth = k === 1 ? 1.8 : 1.5;
+      ctx.stroke();
+    }
   }
 
   if (layer?.accents) {
@@ -1533,7 +1561,8 @@ export function drawIslandGround(
       const px = left - s.rx + ((s.ph * span + t * s.speed) % span);
       const py = top + s.yFrac * isl.h;
       ctx.beginPath();
-      ctx.ellipse(px, py, s.rx, s.ry, 0, 0, TAU);
+      ctx.ellipse(px, py, s.rx, s.ry, -.19, 0, TAU);
+      ctx.ellipse(px - s.rx*.63, py+s.ry*.46, s.rx*.58, s.ry*.83, .17, 0, TAU);
       ctx.fill();
       ctx.beginPath();
       ctx.ellipse(px, py, s.rx * 0.72, s.ry * 0.72, 0, 0, TAU);
@@ -1620,7 +1649,7 @@ export function drawIslandAmbient(
       const p = d.petals[i];
       const u = frac(t / p.period + p.ph);
       const x = p.sx + u * 210 + Math.sin(u * 9 + p.ph) * 16;
-      const y = p.sy + u * 150 + Math.sin(u * 7 + p.ph) * 8;
+      const y = p.sy + u * 145 + Math.sin(u * 15 + p.ph) * 10 + Math.sin(u * 36) * 2;
       if (!inView(view, x, y, 12)) continue;
       const a = Math.sin(u * Math.PI) * petalFactor;
       if (a < 0.04) continue;
@@ -1659,7 +1688,7 @@ export function drawIslandAmbient(
 
       ctx.globalAlpha = baseAlpha * a * .18;
       ctx.beginPath();
-      ctx.arc(x, y, 6, 0, TAU);
+      ctx.arc(x, y, 3.2 + g * 4.4, 0, TAU);
       ctx.fill();
 
       ctx.globalAlpha = baseAlpha * a * .58;

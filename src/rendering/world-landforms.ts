@@ -83,8 +83,29 @@ function getIslandPaths(island: IslandDef): IslandPaths {
   const surfaceLeft = island.x - island.w / 2;
   const surfaceTop = island.y - island.h / 2;
   // The corners fit around the existing walkable rectangle, including legacy saves.
-  surface.roundRect(surfaceLeft, surfaceTop, island.w, island.h, corners);
-  edge.roundRect(surfaceLeft, surfaceTop + 8, island.w, island.h, corners);
+  // Jitter only the outer lip. The walkable perimeter and the bridge joints stay intact.
+  const points: [number, number][] = [];
+  const right = surfaceLeft + island.w, bottom = surfaceTop + island.h;
+  const sides = [
+    [surfaceLeft + corners[0], surfaceTop, right - corners[1], surfaceTop, right, surfaceTop],
+    [right, surfaceTop + corners[1], right, bottom - corners[2], right, bottom],
+    [right - corners[2], bottom, surfaceLeft + corners[3], bottom, surfaceLeft, bottom],
+    [surfaceLeft, bottom - corners[3], surfaceLeft, surfaceTop + corners[0], surfaceLeft, surfaceTop]
+  ];
+  for (const [i,[x,y,xx,yy,cx,cy]] of sides.entries()) {
+    const n = Math.ceil(Math.hypot(xx-x, yy-y)/22);
+    for (let j=0; j<n; j++) {
+      const t = j/n;
+      const d = Math.abs(t - .5) < .08 || j === 0 ? 0 : 3 + 3*Math.sin(j*5.3+i) + 1.9*Math.cos(j*12.08);
+      points.push([x+(xx-x)*t+(i===1?-d:i===3?d:0),y+(yy-y)*t+(i===0?d:i===2?-d:0)]);
+    }
+    points.push([xx,yy],[(xx+cx)*.5,(yy+cy)*.5]);
+    const [nx,ny] = sides[(i+1)%4];
+    points.push([(cx+nx)*.5,(cy+ny)*.5]);
+  }
+  for (const [x,y] of points) surface.lineTo(x,y);
+  surface.closePath();
+  edge.addPath(surface, { f: 9 });
 
   const width = island.w - 20;
   const left = island.x - width / 2;
@@ -98,21 +119,26 @@ function getIslandPaths(island: IslandDef): IslandPaths {
   }
   cliffPath.closePath();
 
-  const facetPaths = facets.map((color, index) => {
-    const path = new Path2D();
-    for (let i = index; i < cliff.length - 1; i += 2) {
-      const [start, depth] = cliff[i];
-      const [end, nextDepth] = cliff[i + 1];
-      const x0 = left + width * start;
-      const x1 = left + width * end;
-      path.moveTo(x0 - 6, foot);
-      path.lineTo(x1 - 12, foot);
-      path.lineTo(x1, foot + nextDepth);
-      path.lineTo(x0, foot + depth);
-      path.closePath();
+  const facetPaths = [...facets, '#211d354d', '#fde1b426', '#1c223c40'].map(color => ({color, path: new Path2D()}));
+  for (let i = 0; i < cliff.length - 1; i++) {
+    const [start, depth] = cliff[i], [end, nextDepth] = cliff[i+1];
+    const count = Math.ceil((end-start)*width/34);
+    for (let j=0; j<count; j++) {
+      const x = left + width * (start+(end-start)*j/count);
+      const w = width * (end-start)/count;
+      const y = foot+depth+(nextDepth-depth)*j/count;
+      const y1 = y + (nextDepth-depth)/count;
+      const cut = facetPaths[(i+j)%2].path;
+      cut.moveTo(x-4, foot-6); cut.lineTo(x+w-4, foot-6);
+      cut.lineTo(x+w,y1); cut.lineTo(x,y); cut.closePath();
+      const split = facetPaths[2+(j%2)].path;
+      split.moveTo(x+3,foot+5); split.lineTo(x+w*.46,foot+8);
+      split.lineTo(x+w*.62,y-6); split.lineTo(x+w*.23,y); split.closePath();
+      const seam = facetPaths[4].path;
+      seam.moveTo(x-4,foot); seam.lineTo(x+w,foot-4);
+      seam.lineTo(x+w,foot+12); seam.lineTo(x,foot+16);
     }
-    return { color, path };
-  });
+  }
 
   paths = { surface, edge, cliff: cliffPath, facets: facetPaths };
   islandPaths.set(island, paths);

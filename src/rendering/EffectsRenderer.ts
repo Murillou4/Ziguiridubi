@@ -1,3 +1,4 @@
+import { glint, paint } from './illustration.ts';
 import { RESOURCES } from '../config/resources.ts';
 import { DerivedStats, DropItem, GameState, PlayerState, ResourceId } from '../domain/types.ts';
 import { drawDropItem, drawResourceIcon, isDropVisible, nextDropSeed } from './world-drops.ts';
@@ -133,6 +134,8 @@ export class EffectsRenderer {
     if (this.healingHearts && (this.healingHearts.age += dt) >= HEALING_HEART_TIME) delete this.healingHearts;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
+      p.vy += 176 * dt;
+      p.vx *= Math.exp(-dt*1.8);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.life -= dt;
@@ -141,7 +144,7 @@ export class EffectsRenderer {
 
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
-      ft.y -= 34 * dt;
+      ft.y -= (19+35*ft.life*ft.life) * dt;
       ft.life -= dt;
       if (ft.life <= 0) this.floatingTexts.splice(i, 1);
     }
@@ -192,8 +195,7 @@ export class EffectsRenderer {
         const trail = travel(t);
         ctx.globalAlpha = .48 - i * .08;
         ctx.beginPath();
-        ctx.arc(trail.x, trail.y, 2.6 - i * .42, 0, Math.PI * 2);
-        ctx.fill();
+        glint(ctx,trail.x,trail.y,4.2-i*.66);
       }
 
       const arrival = Math.min(1, (1 - progress) / .22);
@@ -221,17 +223,16 @@ export class EffectsRenderer {
     if (!target || target.autoHitNode) return;
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(222, 187, 126, 0.82)';
-    ctx.lineWidth = 2;
+    ctx.translate(target.x,target.y);
+    const wave = .5+.5*Math.sin(worldTime*4.2);
+    ctx.strokeStyle='#60402e';
+    ctx.lineWidth=3;
     ctx.beginPath();
-    ctx.arc(
-      target.x,
-      target.y,
-      10 + Math.sin(worldTime * 7) * 2.2,
-      0,
-      Math.PI * 2
-    );
+    ctx.ellipse(0,0,10+wave*3,4.6+wave,0,0,Math.PI*2);
     ctx.stroke();
+    ctx.lineWidth=1.45;ctx.strokeStyle='#ffd793';ctx.stroke();
+    ctx.translate(0,-3*wave);
+    paint(ctx,'M-4 -6L0 0 4 -6 0 -4Z','#ffe9b9',false);
     ctx.restore();
   }
 
@@ -242,7 +243,7 @@ export class EffectsRenderer {
     const attacking = player.attackTarget === node && player.swingTimer > 0;
     const inReach = Math.hypot(node.x - player.x, node.y - player.y) <= stats.reachRadius + node.radius;
     const width = Math.min(24, Math.max(13, node.radius * .7));
-    const height = width * .38;
+    const height = width * .38 + (attacking ? Math.sin(player.swingTimer / player.swingDuration*Math.PI)*1.6 : 0);
     const y = node.y + 13;
 
     ctx.save();
@@ -269,7 +270,8 @@ export class EffectsRenderer {
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      const size = p.size*(.35+.57*p.life/p.maxLife);
+      ctx.ellipse(p.x, p.y, size, size*.46, Math.atan2(p.vy,p.vx), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -283,7 +285,7 @@ export class EffectsRenderer {
       ctx.save();
       ctx.translate(position.x, position.y - 14);
       ctx.rotate(angle);
-      ctx.translate(reducedMotion ? 24 : 21 + 7 * progress, 0);
+      ctx.translate(reducedMotion ? 24 : 21 + 9 * (1-(1-progress)**3), 0);
       ctx.globalAlpha *= 1 - progress ** 2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -357,7 +359,7 @@ export class EffectsRenderer {
       placed.push({ x, y, width: width * scale, height: height * scale });
       ctx.translate(x, y);
       ctx.scale(scale, scale);
-      ctx.globalAlpha *= Math.min(1, (LOOT_NOTICE_SECONDS - notice.age) / .35);
+      ctx.globalAlpha *= Math.min(1,(LOOT_NOTICE_SECONDS - notice.age) / .35,.45+notice.age*6);
       ctx.beginPath();
       ctx.roundRect(0, 0, width, height, 7);
       ctx.fillStyle = 'rgba(39, 36, 32, .94)';
@@ -397,8 +399,10 @@ export class EffectsRenderer {
       ctx.font = ft.staticY === undefined ? '700 13px "Source Sans 3", system-ui, sans-serif'
         : '800 16px "Source Sans 3", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillText(ft.text, ft.x + 1, y + 1);
+      ctx.strokeStyle = '#36292cdc';
+      ctx.lineWidth = 2.8;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(ft.text,ft.x,y);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, ft.x, y);
       ctx.restore();
@@ -408,7 +412,7 @@ export class EffectsRenderer {
   renderProjectTrackerArrow(
     ctx: CanvasRenderingContext2D,
     player: PlayerState,
-    state: GameState
+    state: GameState, time = 0
   ): void {
     const bp = BLUEPRINTS_DEF.find(b => b.id === state.trackedBuildId && !state.builds[b.id]?.built);
     const target = getEndgameGuidePoint(state, player) ??
@@ -424,7 +428,8 @@ export class EffectsRenderer {
     ctx.translate(player.x + Math.cos(ang) * 44, player.y + Math.sin(ang) * 44);
     ctx.rotate(ang);
 
-    ctx.fillStyle = '#facc15';
+    ctx.translate(2.5*Math.sin(time*3.7),0);
+    ctx.fillStyle = '#ffd072';
     ctx.strokeStyle = '#422006';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -435,6 +440,7 @@ export class EffectsRenderer {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    paint(ctx,'M-3 0H9L-4 -5Z','#fff4c7',false);
     ctx.restore();
   }
 }

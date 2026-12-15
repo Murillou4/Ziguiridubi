@@ -19,7 +19,7 @@ export function drawWorldTutorial(
   const badgeX = clamp(x, 25, width - 25);
   const badgeY = clamp(iconY, top, bottom);
   const offscreen = badgeX !== x || badgeY !== iconY;
-  const pulse = .5 + .5 * Math.sin(time * 2.5);
+  const pulse = (.5 + .5 * Math.sin(time * 3.25))**2;
 
   ctx.save();
   if (cue.action === 'walk' || cue.action === 'pickup' || cue.action === 'approach' || cue.action === 'unload') {
@@ -48,7 +48,7 @@ export function drawWorldTutorial(
   }
 
   ctx.globalAlpha = 1;
-  ctx.translate(badgeX, badgeY - pulse * 2);
+  ctx.translate(badgeX, badgeY - pulse * 3.5);
   ctx.fillStyle = '#493528';
   ctx.strokeStyle = '#d8a870';
   ctx.lineWidth = 1.2;
@@ -56,7 +56,10 @@ export function drawWorldTutorial(
   ctx.arc(0, 0, 13.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  ctx.save();
+  ctx.rotate(.085*Math.sin(time*3.25));
   drawTutorialIcon(ctx, TUTORIAL_ICONS[cue.action]);
+  ctx.restore();
 
   if (offscreen) {
     // Chevron aponta para o destino mesmo quando a câmera não o enquadra.

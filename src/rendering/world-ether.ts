@@ -2,7 +2,7 @@ type Ctx = CanvasRenderingContext2D;
 
 const OUTLINE = '#373752';
 const CRYSTAL_TONES = {
-  main: { front: '#9a91c4', shade: '#635b8e', light: '#c8c3e1', crown: '#e5dff4' },
+  main: { front: '#9581d1', shade: '#514383', light: '#a8dce5', crown: '#fbe4ff' },
   side: { front: '#8b87b2', shade: '#555376', light: '#ada9d2', crown: '#d0ccea' }
 };
 
@@ -95,9 +95,8 @@ function drawGlimmer(ctx: Ctx, x: number, y: number, phase: number): void {
   ctx.restore();
 }
 
-export function drawEtherDeposit(ctx: Ctx, time: number, phase: number, damage: number): void {
+export function drawCrystalBed(ctx: Ctx, phase: number, damage: number): void {
   const lean = Math.sin(phase);
-  const pulse = .5 + .5 * Math.sin(time * 1.9 + phase);
   ctx.save();
   ctx.translate(0, 10);
   ctx.lineJoin = 'round';
@@ -109,7 +108,7 @@ export function drawEtherDeposit(ctx: Ctx, time: number, phase: number, damage: 
   ctx.fill();
   ctx.beginPath();
   ctx.ellipse(0, 1, 21.5, 7.5, 0, 0, Math.PI * 2);
-  ctx.fillStyle = `rgba(164, 153, 220, ${.12 + pulse * .06})`;
+  ctx.fillStyle = 'rgba(164, 153, 220, .15)';
   ctx.fill();
   drawBedrock(ctx);
 
@@ -121,6 +120,17 @@ export function drawEtherDeposit(ctx: Ctx, time: number, phase: number, damage: 
 
   face(ctx, '#a69ec2', -16, 2, -13.5, 1.5, -12.6, 3.8, -15.8, 4.9);
   face(ctx, '#a398c1', 12.7, 5, 16.8, 4.2, 18.2, 5.4, 14.1, 6.9);
+  ctx.restore();
+}
+
+export function drawCrystalHighlights(ctx: Ctx, time: number, phase: number): void {
+  const lean = Math.sin(phase);
+  ctx.save();
+  ctx.translate(0, 10);
+  for (let i = 0; i < 3; i++) {
+    const v = (time * .34 + Math.abs(phase) + i/3) % 1;
+    drawGlimmer(ctx, Math.cos(v*4 + i*2 + phase)*20, -6-v*37, v*Math.PI);
+  }
   drawGlimmer(ctx, -9.8 + lean * 2.6, -38.3, time * 2.16 + phase);
   drawGlimmer(ctx, 17.8, -15.4, time * 2.16 + phase + 2.4);
   ctx.restore();

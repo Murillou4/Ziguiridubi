@@ -1,6 +1,6 @@
+import { line, glint, oval, paint } from './illustration.ts';
 import { BlueprintConfig } from '../config/buildings.ts';
 import { drawDefenseStructure } from './defense-props.ts';
-import { paint } from './illustration.ts';
 
 const TAU = Math.PI * 2;
 
@@ -74,6 +74,25 @@ function block(
   ctx.lineTo(x + width, y);
   ctx.closePath();
   ctx.fill();
+  ctx.save();
+  ctx.strokeStyle = '#412d26ad';
+  ctx.lineWidth = 1;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(x+depth,y-depth*.65);
+  ctx.lineTo(x+width+depth,y-depth*.65);
+  ctx.lineTo(x+width+depth,y+height-depth*.65);
+  ctx.lineTo(x+width,y+height);
+  ctx.lineTo(x,y+height);
+  ctx.closePath();
+  ctx.stroke();
+  if (height > 4 && width > 8) {
+    ctx.fillStyle = '#ffdd9f94';
+    ctx.fillRect(x+2,y+2,1.5,1.5);
+    ctx.fillRect(x+width-4,y+2,1.5,1.5);
+  }
+  ctx.restore();
 }
 
 function log(ctx: CanvasRenderingContext2D, x: number, y: number, angle = -0.25): void {
@@ -112,7 +131,7 @@ function placePart(
   const amount = easeOutCubic((progress - start) / span);
   ctx.save();
   ctx.globalAlpha *= amount;
-  ctx.translate(0, -7 * (1 - amount));
+  ctx.translate(0, -10*(1-amount) + 1.2*Math.sin(amount*Math.PI));
   draw();
   ctx.restore();
 }
@@ -173,8 +192,15 @@ function drawSawmill(ctx: CanvasRenderingContext2D, progress: number, time: numb
   // Peça 3: Guia superior e disco de serra metálico
   placePart(ctx, progress, 0.46, 0.72, () => {
     block(ctx, 0, -14, 34, 5.5, 9, WOOD);
-    const spin = built ? time * 4.5 : 0;
-    drawSawBlade(ctx, 18, -16, 7.5, spin);
+    const spin = built ? time * 3.1 + .32*Math.sin(time*3) : 0;
+    line(ctx,'M5 -15V-33H27V-18','#4b332c',4);
+    block(ctx,1,-36,30,4,4,WOOD);
+    line(ctx,'M6 -29L14 -34M27 -28L21 -34','#a57448',2.5);
+    drawSawBlade(ctx, 17, -18, 10, spin);
+    if(built) for(let i=0;i<4;i++) {
+      const f = (time*1.7+i*.25)%1;
+      oval(ctx,7-14*f,-12-6*Math.sin(f*Math.PI)+15*f,1,.64,'#ffda8a',spin+i);
+    }
   });
 
   // Peça 4: Pilha de toras e tábuas serradas
@@ -182,7 +208,7 @@ function drawSawmill(ctx: CanvasRenderingContext2D, progress: number, time: numb
     log(ctx, -23, 4);
     log(ctx, -27, 10);
     log(ctx, -18, 16);
-    plankStack(ctx, 6, 8);
+    plankStack(ctx, built ? 6 + 2*Math.sin(time*3) : 6, 8);
   });
 }
 
@@ -211,7 +237,12 @@ function drawFurnace(ctx: CanvasRenderingContext2D, progress: number, time: numb
     block(ctx, -18, -14, 33, 7, 12, BRICK);
     ctx.fillStyle = METAL.front;
     ctx.fillRect(-18, -8.5, 33, 2);
-    ellipse(ctx, 0, 6, 4, 1.8, '#504b44');
+    ctx.strokeStyle='#372e2c';ctx.lineWidth=1;
+    paint(ctx,'M-10 9V0Q-1 -12 7 0V9Z','#4a302d');
+    ctx.save();ctx.translate(-1,8);ctx.scale(1,built ? 1+.13*Math.sin(time*9)+.1*Math.cos(time*14):.5);
+    paint(ctx,'M-7 0Q-8 -5 -4 -9L-3 -5 1 -13 3 -6 6 -8 6 0Z','#e56932',false);
+    paint(ctx,'M-4 0L0 -7 1 -3 3 -5 4 0Z','#ffe487',false);
+    ctx.restore();
   });
 
   // Peça 4: Fuste da chaminé
@@ -225,6 +256,13 @@ function drawFurnace(ctx: CanvasRenderingContext2D, progress: number, time: numb
   placePart(ctx, progress, 0.86, 1.0, () => {
     block(ctx, -4, -40, 18, 5, 9, BRICK);
     ellipse(ctx, 9, -43, 5, 1.8, '#3d3732');
+    line(ctx,'M0 -31H9M5 -35V-31M6 -26V-21M-18 -11H15M-14 -14V-11M4 -11V-8','#534031',.92);
+    if (built) for (let i=0;i<4;i++) {
+      const u = (time*.54+i*.25)%1;
+      ctx.save();ctx.globalAlpha *= .56*Math.sin(Math.PI*u);
+      oval(ctx,9+u*11+Math.sin(u*7)*3,-43-u*31,3+u*6,2.2+u*5,'#ebddc7');
+      ctx.restore();
+    }
   });
 }
 
@@ -276,6 +314,12 @@ function drawGearWorkshop(
 
   // Peça 3: Engrenagem principal montada
   placePart(ctx, progress, 0.54, 0.8, () => {
+    block(ctx,-21,-30,30,19,5,TIMBER_DARK);
+    block(ctx,-24,-33,37,4,6,WOOD);
+    line(ctx,'M-18 -25H5M-14 -24V-17M-8 -25V-19M-3 -24V-15','#eab76d',1.55);
+    ctx.save();ctx.translate(-12,-11);ctx.scale(.7,.7);
+    drawGear(ctx,built ? -time*1.57 : 0);
+    ctx.restore();
     drawGear(ctx, built ? time * 1.1 : 0);
   });
 
@@ -348,11 +392,20 @@ function drawDroneStation(
 
   // Peça 4: Estrutura e rotores do drone
   placePart(ctx, progress, 0.78, 1.0, () => {
+    block(ctx,13,-25,17,14,5,METAL);
+    block(ctx,10,-28,22,4,5,TIMBER_DARK);
+    line(ctx,'M21 -29V-42','#524133',2);
+    oval(ctx,21,-42,2.7,2.7,'#e6924c');
+    glint(ctx,21,-42,2+2*Math.sin(time*4));
+    for(let i=0;i<3;i++) oval(ctx,17+i*4,-18,1.6,2,Math.sin(time*3-i)>.2?'#99ecd2':'#394756');
+    ctx.save();
+    ctx.translate(0,built ? -3+Math.sin(time*3)*2 : 0);
     drawDroneFrame(ctx, time, built);
+    ctx.restore();
   });
 }
 
-function drawDock(ctx: CanvasRenderingContext2D, progress: number): void {
+function drawDock(ctx: CanvasRenderingContext2D, progress: number, time: number): void {
   // Peças 1..3: Seções do píer de madeira em sequência
   for (let i = 0; i < 3; i++) {
     const start = i * 0.2;
@@ -376,12 +429,16 @@ function drawDock(ctx: CanvasRenderingContext2D, progress: number): void {
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(-23, -8);
-    ctx.quadraticCurveTo(0, -2, 26, -13);
+    ctx.quadraticCurveTo(0, -2+Math.sin(time*2), 26, -13);
     ctx.stroke();
+    line(ctx,'M-24 -10V-27 M-25 9H-16M23 5H32M-25 6H-16M23 8H32','#ffe0a2',1.5);
+    ctx.save();ctx.translate(-24,-27);ctx.rotate(Math.sin(time*3)*.15);
+    paint(ctx,'M0 0L-14 -3 -10 2 -15 5 0 6Z','#af5033',false);
+    ctx.restore();
   });
 }
 
-export function drawDockWarehouse(ctx: CanvasRenderingContext2D, x: number, y: number, stocked: boolean): void {
+export function drawDockWarehouse(ctx: CanvasRenderingContext2D, x: number, y: number, stocked: boolean, time = 0): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.strokeStyle = '#453429';
@@ -395,10 +452,13 @@ export function drawDockWarehouse(ctx: CanvasRenderingContext2D, x: number, y: n
   paint(ctx, 'M-2-39 10-44 32-23 17-15Z', '#507066');
   paint(ctx, 'M6-39 27-21M2-35 23-17M-17-21-3-34', 'transparent');
   paint(ctx, 'M-13 2v-18h23V2Z', '#554033');
+  line(ctx,'M-14 -17H11M-16 -15V1M13 -15V1M-19 4H17M6 -30L19 -37M12 -25L24 -31','#493a32',1.2);
   if (stocked) {
     block(ctx, -11, -8, 9, 9, 3, WOOD);
     block(ctx, 0, -12, 8, 13, 3, TIMBER_DARK);
     ellipse(ctx, -1, -23, 2.7, 2.7, '#f5d796');
+    line(ctx,'M-10 -7L-3 0 M-3 -7L-10 0M2 -11L7 -1','#ffd898',1);
+    glint(ctx,-1,-23,2.8+1.7*Math.sin(time*3));
   } else {
     paint(ctx, 'M-13 2v-18h23V2ZM-2-16V2', '#8c623d');
     ctx.fillStyle = BRASS.top;
@@ -424,15 +484,48 @@ function fillFoundation(ctx: CanvasRenderingContext2D, offset: number, color: st
   ctx.fill();
 }
 
-function drawSiteFoundation(ctx: CanvasRenderingContext2D): void {
+function drawSiteFoundation(ctx: CanvasRenderingContext2D, id: string): void {
+  ctx.save();
+  ctx.lineWidth = 1.35;
+  ctx.strokeStyle = '#503e32';
+  ctx.lineJoin = 'round';
+  if (id === 'airshipDock' || id === 'tradingPost' || id === 'sawmill') {
+    // Raised timber apron, with strap irons at both ends.
+    paint(ctx, 'M-42 0L-28 -15H32L43 1V17L32 25H-34L-42 17Z', '#795137');
+    paint(ctx, 'M-42 0L-28 -15H32L43 1V11L32 19H-34L-42 12Z', '#b88452');
+    line(ctx, 'M-35 -8H37M-41 0H42M-42 9H42M-18 -8V0M17 9V19M0 0V9', '#805235', 1.1);
+    line(ctx, 'M-36 14L-33 17H31L37 13M-39 3H-22M21 6H34', '#e3b475', 1.4);
+    paint(ctx, 'M-29 12H-24V25H-29Z M23 12H28V25H23Z', '#666059');
+    oval(ctx, -26.5, 21, 1.2, 1.2, '#edcd94');
+    oval(ctx, 25.5, 21, 1.2, 1.2, '#edcd94');
+  } else if (id === 'crystalLantern' || id === 'lightningRod' || id === 'ascensionBeacon') {
+    oval(ctx, 1, 8, 38, 15, '#554d4a');
+    oval(ctx, 0, 4, 38, 15, '#958774');
+    oval(ctx, 0, 4, 32, 12, '#c9ae78');
+    oval(ctx, 0, 4, 30, 10, '#706c61');
+    line(ctx, 'M-33 1L-38 0M-24 14L-27 18M25 14L28 18M32 1L38 0M0 19V23', '#5c5045', 1.35);
+    glint(ctx, 0, 16, 3.9, id === 'ascensionBeacon' ? '#e6c8ff' : '#ffe598');
+  } else if (id === 'furnace' || id === 'skyFoundry' || id === 'steamTower' || id === 'etherRefinery') {
+    paint(ctx, 'M-39 2L-28 -12H26L40 -1V13L28 22H-29L-39 14Z', '#655751');
+    paint(ctx, 'M-39 2L-28 -12H26L40 -1V8L28 17H-29L-39 9Z', '#9e9482');
+    line(ctx, 'M-38 6H39M-30 17L-20 6M-8 17L-5 7M12 17L11 7M32 14L22 6M-25 17V22M2 17V22M21 17V22', '#69635e', 1.25);
+    line(ctx, 'M-35 9L-28 15H26L36 9', '#d5b992', 1.45);
+  } else {
+    drawGravel(ctx);
+  }
+  ellipse(ctx, 4, 9, 31, 7, 'rgba(42, 33, 22, .24)');
+  ctx.restore();
+}
+
+function drawGravel(ctx: CanvasRenderingContext2D): void {
   fillFoundation(ctx, 3, '#60543d');
-  fillFoundation(ctx, 0, '#98815b');
+  fillFoundation(ctx, 0, '#ab9062');
+  line(ctx,'M-41 15L-26 24H28L39 16M-25 26L-23 20M-6 26L-6 22M18 26L17 21','#d5b376',1.45);
   ellipse(ctx, -36, 15, 4, 2.1, '#bba37a');
   ellipse(ctx, -29, 21, 3, 1.6, '#c7ad7f');
   ellipse(ctx, 30, 22, 4.5, 2, '#bba37a');
   ellipse(ctx, 39, 9, 3.5, 2.3, '#c7ad7f');
   ellipse(ctx, 4, 22, 3, 1.3, '#7e6a4c');
-  ellipse(ctx, 6, 13, 33, 9, 'rgba(42, 33, 22, .24)');
 }
 
 function drawTradingPost(ctx: CanvasRenderingContext2D, progress: number): void {
@@ -576,7 +669,7 @@ export function drawConstructionSite(
   ctx.save();
   ctx.translate(bp.x + bp.w / 2, bp.y + bp.h / 2);
 
-  drawSiteFoundation(ctx);
+  drawSiteFoundation(ctx, built ? bp.id : '');
 
   switch (bp.id) {
     case 'sawmill':
@@ -592,13 +685,19 @@ export function drawConstructionSite(
       drawDroneStation(ctx, progress, time, built);
       break;
     case 'airshipDock':
-      drawDock(ctx, progress);
+      drawDock(ctx, progress, time);
       break;
     case 'tradingPost':
       drawTradingPost(ctx, progress);
+      if (built) {
+        glint(ctx,-19,-16,3.1+Math.sin(time*3));
+        ctx.translate(18,-45);ctx.rotate(.12*Math.cos(time*2.6));
+        paint(ctx,'M0 0L9 5 20 2 16 6 19 10 9 12 0 6Z','#c7593d',false);
+        line(ctx,'M2 4L10 8 15 6','#ffd18d',1.3);
+      }
       break;
     default:
-      drawDefenseStructure(ctx, bp.id, progress);
+      drawDefenseStructure(ctx, bp.id, progress, time);
   }
 
   if (!built) drawSiteSign(ctx, bp.name);

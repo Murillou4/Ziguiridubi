@@ -1,9 +1,9 @@
 import { DEFENSE_RADIUS } from '../config/defense.ts';
 import type { GameState } from '../domain/types.ts';
 import { defenseCenter } from '../gameplay/defense-areas.ts';
-import { paint } from './illustration.ts';
+import { paint, oval, glint, line } from './illustration.ts';
 
-export function renderDefenseAreas(ctx: CanvasRenderingContext2D, state: GameState): void {
+export function renderDefenseAreas(ctx: CanvasRenderingContext2D, state: GameState, time = 0): void {
   for (const [id, color] of [['crystalLantern', '#ffcf85'], ['lightningRod', '#a2dce7'], ['repairPost', '#b1d7ae']] as const) {
     if (!state.builds[id]?.built) continue;
     const { x, y } = defenseCenter(id);
@@ -15,7 +15,13 @@ export function renderDefenseAreas(ctx: CanvasRenderingContext2D, state: GameSta
     ctx.strokeStyle = color + '78';
     ctx.lineWidth = 1;
     ctx.setLineDash(id === 'lightningRod' ? [4, 5] : []);
+    ctx.lineDashOffset = -time*4;
     ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    const phase = time*.21 + x*.1;
+    ctx.arc(x,y,DEFENSE_RADIUS[id],phase,phase+.36);
+    ctx.strokeStyle = color+'ac'; ctx.lineWidth=1.7; ctx.stroke();
     ctx.restore();
   }
 }
@@ -111,27 +117,60 @@ const defenseArt: Partial<Record<string, (ctx: CanvasRenderingContext2D) => void
   repairPost: drawRepairPost
 };
 
-function drawFrontierStructure(ctx: CanvasRenderingContext2D, id: string): void {
-  const metal = (x: number, y: number, w: number, h: number, color: string): void => {
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 3);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.stroke();
-  };
-
-  metal(-19, -9, 38, 16, '#8c755d');
-  if (['skyFoundry', 'etherRefinery', 'ascensionBeacon'].includes(id)) {
-    const crystal = id === 'skyFoundry' ? '#9be1d6' : '#e2afe6';
-    metal(-22, -32, 44, 26, '#607a80');
-    metal(-24, -41, 48, 13, '#a88d77');
-    metal(-8, id === 'ascensionBeacon' ? -76 : -53, 16, id === 'ascensionBeacon' ? 50 : 25, crystal);
-    metal(-19, -22, 10, 11, '#d7b579');
-    metal(9, -22, 10, 11, '#d7b579');
+function drawFrontierStructure(ctx: CanvasRenderingContext2D, id: string, t: number): void {
+  drawStoneFooting(ctx);
+  if (id === 'skyFoundry') {
+    // Refractory crucible, two flues, and a channel for the luminous alloy.
+    paint(ctx,'M-21 -9L-18 -49 -8 -49 -6 -9Z M9 -8L12 -39H20L22 -10Z','#6c5652');
+    paint(ctx,'M-21 -51H-5V-45H-21Z M10 -42H23V-37H10Z M-20 -39H-8V-36H-20Z','#d39155');
+    paint(ctx,'M-25 -25H24L19 -2 11 4H-14L-21 -3Z','#405a62');
+    paint(ctx,'M-22 -22H-12L-7 1H-15L-20 -4Z','#718b84',false);
+    paint(ctx,'M-28 -30L-18 -35H17L27 -30V-23H-28Z M-20 -8H19V-4H-19Z','#b57545');
+    paint(ctx,'M-23 -30L-16 -33H16L22 -30 17 -28H-18Z','#8bffde');
+    paint(ctx,'M-9 -16Q0 -26 9 -16L7 -6H-8Z','#2a3b42');
+    ctx.save();
+    ctx.translate(0,-7); ctx.scale(1,.94+.13*Math.sin(t*5));
+    paint(ctx,'M-6 1Q-8 -4 -3 -8L-2 -4 2 -11Q7 -6 5 1Z','#4bd9c3',false);
+    paint(ctx,'M-3 1L1 -5 3 1Z','#fff9bf',false);
+    ctx.restore();
+    for(let i=0;i<5;i++) {
+      const f = (t*.74+i*.2)%1;
+      glint(ctx, 5*Math.cos(i*4+f*2), -32-f*22,Math.sin(f*Math.PI)*2.4,'#afffdc');
+    }
+  } else if (id === 'etherRefinery') {
+    // Two copper condensers feed the glass retort.
+    paint(ctx,'M-21 0V-32Q-15 -40 -7 -32V0Z M10 1V-25Q20 -34 24 -22V0Z','#9c6246');
+    paint(ctx,'M-23 -32H-7V-27H-23Z M10 -23H25V-18H10Z M-23 -11H24V-5H-23Z','#ddb876');
+    line(ctx,'M-15 -33V-44Q-15 -52 -3 -51H3Q17 -51 17 -40V-26','#593e43',5);
+    line(ctx,'M-15 -33V-44Q-15 -52 -3 -51H3Q17 -51 17 -40V-26','#efb675',2.3);
+    ctx.strokeStyle='#3c3245';ctx.lineWidth=1.3;
+    paint(ctx,'M-5 -43H5V-34C24 -13 8 -5 0 -5C-12 -5 -18 -20 -5 -34Z','#68527b');
+    paint(ctx,'M-11 -22Q-4 -26 2 -23T12 -22Q13 -8 0 -8Q-12 -9 -11 -22Z','#ce83be',false);
+    for (let i=0;i<4;i++) {
+      const u=(t*.53+i*.25)%1;
+      oval(ctx, Math.sin(i*4+u*6)*4,-12-u*18,1.5-u,1.5-u,'#ffdfef');
+    }
+    paint(ctx,'M-8 -44H8V-39H-8Z M-10 -8H11L14 1H-13Z','#597b7e');
+    line(ctx,'M-4 -31Q-10 -24 -8 -18M-7 -16L-6 -14','#ffe5ea',1.6);
+  } else if (id === 'ascensionBeacon') {
+    paint(ctx,'M-16 2L-8 -37H9L16 2Z','#35445b');
+    paint(ctx,'M-9 1L-5 -31H-1V1Z','#91a7a3',false);
+    paint(ctx,'M-16 -2H17V4H-16Z M-13 -14H13V-9H-13Z M-17 -40H17L11 -30H-11Z','#ce9852');
+    paint(ctx,'M-6 -35Q-33 -42 -20 -70Q-24 -50 -7 -46Z M6 -35Q33 -42 20 -70Q24 -50 7 -46Z','#e4bf77');
+    ctx.save();
+    ctx.translate(0,-58+2.1*Math.sin(t*2));
+    paint(ctx,'M0 -21L11 -1 0 16 -11 -1Z','#764696');
+    paint(ctx,'M0 -21V16L-11 -1Z','#c089de',false);
+    paint(ctx,'M0 -21L11 -1 0 -5 -11 -1Z','#fde4ff',false);
+    ctx.strokeStyle='#f8d88e';ctx.lineWidth=1.7;
+    ctx.beginPath();ctx.ellipse(0,0,19,4,.33*Math.cos(t*1.5),0,Math.PI*2);ctx.stroke();
+    glint(ctx,Math.cos(t*2)*18,Math.sin(t*2)*5,4.1);
+    glint(ctx,0,-4,4+Math.cos(t*3)*2);
+    ctx.restore();
   }
 }
 
-export function drawDefenseStructure(ctx: CanvasRenderingContext2D, id: string, progress: number): void {
+export function drawDefenseStructure(ctx: CanvasRenderingContext2D, id: string, progress: number, time = 0): void {
   if (progress < 0.28) return;
   const scale = Math.min(1, (progress - 0.2) / 0.7);
   ctx.save();
@@ -143,10 +182,33 @@ export function drawDefenseStructure(ctx: CanvasRenderingContext2D, id: string, 
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     draw(ctx);
+    if (id === 'crystalLantern') {
+      oval(ctx,0,-52,21,19,'#ffc34c22');
+      glint(ctx,0,-52,4 + 1.5*Math.sin(time*3.5));
+    } else if (id === 'lightningRod') {
+      glint(ctx,0,-94,4*Math.max(0,Math.sin(time*2.1))**8,'#cffaff');
+      oval(ctx,0,-9-46*((time*.45)%1),1.1,1.8,'#c8fffa');
+    } else if (id === 'steamTower') {
+      oval(ctx,1,-30,4.7,4.7,'#edd4a0');
+      ctx.save();ctx.translate(1,-30);ctx.rotate(.49*Math.sin(time*3));
+      line(ctx,'M0 0L2 -3','#753829',1.1);
+      ctx.restore();
+      for (let i=0;i<3;i++) {
+        const u = (time*.88+i/3)%1;
+        ctx.save();
+        ctx.globalAlpha *= .5*Math.sin(u*Math.PI);
+        oval(ctx,-21-u*9,-50-u*17,2+u*5,2+u*4,'#f8eacf');
+        ctx.restore();
+      }
+    } else if (id === 'repairPost') {
+      line(ctx,'M-17 -17L-12 -23 -10 -21 -14 -16','#e4c084',1.7);
+      glint(ctx,-.5,-28,2.7+Math.sin(time*2));
+    }
   } else {
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#382c23';
-    drawFrontierStructure(ctx, id);
+    ctx.lineWidth = 1.35;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#382c31';
+    drawFrontierStructure(ctx, id, time);
   }
   ctx.restore();
 }

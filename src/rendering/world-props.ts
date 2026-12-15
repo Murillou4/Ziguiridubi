@@ -1,8 +1,9 @@
-import { paint } from './illustration.ts';
+import { paint, line, oval, glint } from './illustration.ts';
 import { drawIllustratedWarehouse, getWarehouseArt, type WarehouseArt } from './warehouse-art.ts';
 
 export interface PropState {
   active?: number;
+  time?: number;
 }
 
 export interface DrawOptions {
@@ -147,6 +148,14 @@ export function drawMerchantStall(
   drawMarketCounter(ctx, active);
   drawMarketAwning(ctx);
   drawMarketBarrel(ctx);
+  paint(ctx,'M-45 -34H39L38 -31H-44Z','#62362347',false);
+  line(ctx,'M-38 -67H-31M-18 -75H-7M5 -60H15M17 -68H29','#ffbc82',1);
+  for (let i=0; i<4; i++) {
+    oval(ctx,-28+i*3,-24-(i%2)*2,2.2,2.2,i%2?'#e69838':'#c34e32');
+    oval(ctx,-29+i*3,-25-(i%2)*2,.61,.56,'#ffe291');
+  }
+  paint(ctx,'M-37 -11L-33 -17 -30 -14 -27 -16 -26 -10Z','#53754d',false);
+  line(ctx,'M-33 -13L-34 -19M-32 -13L-30 -19','#99ab5b',1.5);
   ctx.restore();
 }
 
@@ -286,7 +295,8 @@ export function drawWarehouse(
   opts?: DrawOptions & { art?: WarehouseArt },
 ): void {
   const scale = Math.max(.01, opts?.scale ?? 1);
-  const opening = limitar01(state.active ?? 0);
+  const amount = limitar01(state.active ?? 0);
+  const opening = amount*amount*(3-2*amount);
 
   ctx.save();
   ctx.translate(x, y);
@@ -305,6 +315,37 @@ export function drawWarehouse(
     drawWarehouseRoof(ctx);
     drawWarehouseDoor(ctx, opening);
     drawWarehouseSupplies(ctx, opening);
+    line(ctx,'M-30 -41L-4 -65 25 -40M-20 -43H22 M-13 -51L-8 -42M12 -51L8 -42','#805233',1.5);
+    line(ctx,'M6 -73L13 -77M15 -65L23 -70M24 -57L36 -63M36 -48L43 -52','#a4c7a6',1.1);
+    paint(ctx,'M-32 -23L-33 -30 -26 -28 -24 -24 -20 -29 -18 -23Z','#678247',false);
+  }
+  ctx.restore();
+}
+
+// Animated parts stay outside the cached shell.
+export function drawShopDetails(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, market: boolean, art = getWarehouseArt()): void {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (market) {
+    ctx.translate(26,-80);
+    line(ctx,'M0 1V-18','#4f3731',2.1);
+    ctx.rotate(.1*Math.cos(time*3));
+    ctx.translate(0,-17);
+    ctx.strokeStyle='#68352d';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(1,0);
+    const wave = 2*Math.sin(time*4.3);
+    ctx.quadraticCurveTo(10,-3,22,wave);
+    ctx.lineTo(17,wave+4);ctx.lineTo(22,wave+8);ctx.quadraticCurveTo(11,5,1,9);ctx.closePath();
+    ctx.fillStyle='#ce5840';ctx.fill();ctx.stroke();
+    glint(ctx,7,3.7,3.7);
+  } else {
+    const illustrated = art === 'illustrated';
+    ctx.translate(illustrated?23:26,illustrated?-24:-28);
+    const flicker = .88 + .08*Math.sin(time*4.8)+.04*Math.sin(time*8.1);
+    oval(ctx,0,0,11*flicker,11*flicker,'#ffb74b31');
+    glint(ctx,0,0,4.4*flicker);
   }
   ctx.restore();
 }

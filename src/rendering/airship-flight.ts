@@ -28,7 +28,7 @@ export function getAirshipFlightPose(airship: AirshipState): AirshipFlightPose |
   const fade = Math.max(0, (distance - .8) / .2);
   return {
     x: 360 * distance,
-    y: 480 * distance - 174 * Math.sin(Math.PI * distance),
+    y: 480 * distance - 174 * Math.sin(Math.PI * distance) - 16 * Math.sin(Math.PI * 2 * distance),
     scale: 1 - .28 * distance,
     opacity: 1 - smoothStep(fade)
   };

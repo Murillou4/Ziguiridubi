@@ -1,4 +1,4 @@
-import { paint } from './illustration.ts';
+import { paint, oval } from './illustration.ts';
 import type { ExplorerView } from './explorer-walk.ts';
 
 const armImage = typeof Image === 'undefined' ? undefined : new Image();
@@ -39,13 +39,19 @@ function drawPlayerLantern(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(sway);
+  oval(ctx,0,6.5,5.5*intensity,6.4*intensity,'#ffd2612d');
   ctx.lineJoin = 'round';
   ctx.lineWidth = .8;
   ctx.strokeStyle = '#573b26';
   paint(ctx, 'M-2 3 V1 Q-2 -2 0 -2 Q2 -2 2 1 V3', 'transparent');
   paint(ctx, 'M-2.7 3 L-3.4 8.6 Q0 10 3.4 8.6 L2.7 3Z', '#e69a49');
   paint(ctx, 'M-1.65 3.6 H1.65 L2 8.3 Q0 8.9 -2 8.3Z', '#ffda8c', false);
+  ctx.save();
+  ctx.translate(-sway*.74,8);
+  ctx.scale(1,1+(intensity-.94)*2.1);
+  ctx.translate(0,-8);
   paint(ctx, 'M0 4.4 Q2.1 6.1 1.2 7.7 Q.3 8.5 -.8 7.6 Q-1.4 6.6 0 4.4Z', '#fff5ca', false);
+  ctx.restore();
   paint(ctx, 'M-3.2 3 L-2 1.7 H2 L3.2 3 V3.6 H-3.2Z', '#b98245');
   paint(ctx, 'M-3.5 8.6 Q0 9.4 3.5 8.6 L3.9 10 Q0 11 -3.9 10Z', '#a36a39');
   ctx.strokeStyle = '#e5af67';
@@ -70,6 +76,7 @@ export function drawRaisedLanternArm(
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(1, 1 / verticalScale);
+  ctx.rotate(sway*(view==='right' ? .35 : .21));
   if (view !== 'right') {
     const pose = DEPTH_ARMS[view];
     const gx = (pose.gripX - pose.shoulderX) * ARM_SCALE;

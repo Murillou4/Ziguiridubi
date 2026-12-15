@@ -1,3 +1,4 @@
+import { paint, oval } from './illustration.ts';
 /**
  * world-trees.ts
  * Árvores do mundo (grande e pequena) desenhadas só com a API Canvas 2D.
@@ -57,19 +58,19 @@ interface PaletaCopa {
 
 // Verdes naturais próximos dos tons da ilha.
 const PAL_GRANDE: PaletaCopa = {
-  escuro: "#3b633e",
-  medio: "#52794a",
-  claro: "#719151",
-  mancha: "#8ca668",
+  escuro: "#24533e",
+  medio: "#427441",
+  claro: "#81a742",
+  mancha: "#c2cf67",
   contorno: "#334f34",
 };
 
 // Árvore jovem: mesma família, um pouco mais clara.
 const PAL_PEQUENA: PaletaCopa = {
-  escuro: "#456c44",
-  medio: "#618650",
-  claro: "#7e9d5d",
-  mancha: "#99b471",
+  escuro: "#2a6047",
+  medio: "#598b45",
+  claro: "#9dbd52",
+  mancha: "#d4dc79",
   contorno: "#38583a",
 };
 
@@ -381,17 +382,7 @@ function desenharTroncoPequeno(ctx: CanvasRenderingContext2D, tx: number): void 
 }
 
 function buildCrownPath(): Path2D {
-  const ctx = new Path2D();
-  ctx.moveTo(-30, -47);
-  ctx.bezierCurveTo(-33, -56, -27, -65, -20, -68);
-  ctx.bezierCurveTo(-15, -80, -1, -83, 9, -78);
-  ctx.bezierCurveTo(20, -80, 29, -71, 27, -61);
-  ctx.bezierCurveTo(34, -55, 35, -44, 28, -38);
-  ctx.bezierCurveTo(24, -33, 18, -32, 13, -33);
-  ctx.bezierCurveTo(7, -26, -4, -26, -10, -32);
-  ctx.bezierCurveTo(-21, -29, -32, -37, -30, -47);
-  ctx.closePath();
-  return ctx;
+  return new Path2D('M-31 -47Q-36 -51 -31 -58L-33 -59Q-29 -66 -23 -66Q-25 -72 -17 -74L-18 -77Q-10 -82 -5 -80Q1 -85 8 -81L13 -82 12 -79Q23 -79 23 -71L27 -72Q32 -68 29 -62Q36 -57 32 -52L36 -50Q35 -41 29 -41Q29 -35 19 -34L21 -32Q14 -28 8 -31Q4 -25 -4 -28L-8 -26 -9 -30Q-19 -27 -22 -34Q-31 -33 -31 -42L-34 -42Z');
 }
 
 function desenharRamo(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, color: string): void {
@@ -416,13 +407,14 @@ function desenharFrutinhas(ctx: CanvasRenderingContext2D, seed: number): void {
   if (bits % 10 >= 3) return;
 
   const count = 1 + ((bits >>> 8) % 3);
-  ctx.fillStyle = bits & 16 ? '#a8664d' : '#ba9555';
+  const color = bits & 16 ? '#de6b39' : '#f3b24c';
   for (let i = 0; i < count; i++) {
     const x = -17 + i * 15 + ((bits >>> (12 + i * 3)) & 7);
     const y = -44 - ((bits >>> (21 + i * 3)) & 7);
     ctx.beginPath();
-    ctx.ellipse(x, y, 2.1, 2.6, -0.25, 0, TAU);
-    ctx.fill();
+    oval(ctx, x+.4, y+.7, 2.8, 3.3, '#472d31aa');
+    oval(ctx, x, y, 2.4, 2.8, color);
+    oval(ctx, x-.9, y-1, .75, .65, '#ffdc94');
   }
 }
 
@@ -439,7 +431,10 @@ function desenharCopa(
   const scale = cfg.altRef / CFG_GRANDE.altRef;
   ctx.save();
   ctx.translate(DESLOC[0], DESLOC[1]);
-  ctx.scale(scale, scale);
+  const variant = (fruitSeed ?? 0) >>> 0;
+  const width = .92 + (variant % 7) * .035;
+  ctx.scale(scale * width, scale * (.96 + ((variant >>> 3) % 4) * .028));
+  ctx.transform(1,0,DESLOC[2] * .022 + ((variant % 3)-1)*.048,1,0,0);
   const shape = crownPath ??= buildCrownPath();
 
   if (near > 0.01) {
@@ -468,39 +463,28 @@ function desenharCopa(
     }
     const { canvas } = layer;
     ctx.drawImage(canvas, CROWN_LEFT, CROWN_TOP, canvas.width / pixelsPerUnit, canvas.height / pixelsPerUnit);
-    if (fruitSeed !== undefined) desenharFrutinhas(ctx, fruitSeed);
   } else {
-    drawCrownBase(ctx, cfg, shape, scale, fruitSeed);
+    drawCrownBase(ctx, cfg, shape, scale);
   }
+  // Small crowns have three lobes. Never read residual sway from the previous tree.
+  const tip = DESLOC[(cfg.nBlobs - 1) * 2];
+  desenharRamo(ctx, -24 + DESLOC[4], -61, -.43 + tip * .26, cfg.pal.mancha);
+  desenharRamo(ctx, 12+DESLOC[2], -47, .32 + DESLOC[4] * .28, cfg.pal.claro);
+  if (fruitSeed !== undefined) desenharFrutinhas(ctx, fruitSeed);
   ctx.restore();
 }
 
 function drawCrownBase(
-  ctx: CanvasRenderingContext2D, cfg: ConfigArvore, shape: Path2D, scale: number, fruitSeed?: number
+  ctx: CanvasRenderingContext2D, cfg: ConfigArvore, shape: Path2D, scale: number
 ): void {
   ctx.fillStyle = cfg.pal.escuro;
   ctx.fill(shape);
   ctx.save();
   ctx.clip(shape);
-  ctx.fillStyle = cfg.pal.medio;
-  ctx.beginPath();
-  ctx.moveTo(-34, -86);
-  ctx.lineTo(32, -86);
-  ctx.bezierCurveTo(33, -64, 27, -53, 17, -51);
-  ctx.bezierCurveTo(10, -44, 3, -42, -5, -45);
-  ctx.bezierCurveTo(-15, -38, -27, -40, -34, -47);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = cfg.pal.claro;
-  ctx.beginPath();
-  ctx.moveTo(-34, -74);
-  ctx.bezierCurveTo(-16, -88, 8, -88, 22, -76);
-  ctx.bezierCurveTo(16, -68, 7, -65, -2, -65);
-  ctx.bezierCurveTo(-10, -58, -23, -54, -34, -58);
-  ctx.closePath();
-  ctx.fill();
-
+  paint(ctx,'M-36 -86H36V-61Q26 -48 20 -52Q18 -41 7 -45L8 -42Q1 -39 -7 -45Q-12 -37 -22 -41L-24 -39Q-34 -41 -36 -47Z',cfg.pal.medio,false);
+  paint(ctx,'M-35 -77Q-7 -97 26 -77Q26 -67 17 -67L18 -65Q10 -60 7 -64Q4 -58 -6 -61Q-9 -53 -16 -56L-14 -54Q-26 -49 -35 -58Z M-19 -49Q-13 -55 -7 -52L-9 -49 -4 -50Q-7 -44 -16 -46Z M7 -58Q13 -62 18 -59L20 -65Q27 -64 28 -60L24 -60 26 -57Q19 -53 16 -55Q9 -52 7 -58',cfg.pal.claro,false);
+  paint(ctx,'M-20 -76L-7 -85 13 -84Q10 -77 6 -78L7 -75Q0 -72 -5 -74Q-10 -69 -18 -71L-14 -74Z M-12 -65Q-8 -70 -3 -68L-5 -64Z M11 -72L17 -75Q16 -70 11 -72Z',cfg.pal.mancha,false);
+  paint(ctx,'M-32 -50Q-26 -45 -19 -48L-22 -44Q-10 -40 -5 -46Q-5 -39 -15 -39L-14 -36Q-28 -33 -32 -50 M-4 -41Q8 -44 12 -39Q18 -45 27 -43L21 -38Q14 -31 5 -35L1 -31Z','#142d423d',false);
   ctx.fillStyle = cfg.pal.mancha;
   for (let i = 0; i < cfg.nManchas; i++) {
     const base = i * 6;
@@ -516,7 +500,6 @@ function drawCrownBase(
   desenharRamo(ctx, -18, -46, -0.45, cfg.pal.medio);
   desenharRamo(ctx, 15, -54, 0.28, cfg.pal.claro);
   desenharRamo(ctx, 1, -36, -0.12, cfg.pal.medio);
-  if (fruitSeed !== undefined) desenharFrutinhas(ctx, fruitSeed);
   ctx.restore();
 
   ctx.strokeStyle = cfg.pal.contorno;
@@ -598,7 +581,11 @@ function desenharArvore(
   ctx.scale(escala, escala);
   ctx.lineJoin = "round";
 
-  if (comSombra) desenharSombraContato(ctx, cfg);
+  if (comSombra) {
+    const spread = cfg.altRef / CFG_GRANDE.altRef;
+    oval(ctx, 13*spread, 4, 33*spread, 12*spread, '#18383c44', .13);
+    desenharSombraContato(ctx, cfg);
+  }
 
   calcularDeslocamentos(cfg, t, near, active);
 

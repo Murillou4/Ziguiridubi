@@ -141,7 +141,11 @@ export class UIManager {
         const bounds = dock.getBoundingClientRect();
         if (bounds.height === 0) return;
         const bottomBounds = bottom?.getBoundingClientRect() ?? bounds;
-        const controlsTop = Math.min(bottomBounds.top, status?.getBoundingClientRect().top ?? bounds.top);
+        const statusTop = status?.getBoundingClientRect().top ?? bounds.top;
+        // In short landscape viewports the status strip lives at the top of the screen.
+        const controlsTop = statusTop < bottomBounds.bottom / 2
+          ? bottomBounds.top
+          : Math.min(bottomBounds.top, statusTop);
         const dockClearance = Math.ceil(bottomBounds.bottom - bounds.top) + 10;
         hud.style.setProperty('--modal-dock-clearance', `calc(${dockClearance}px + var(--hud-bottom-edge))`);
         hud.style.setProperty('--resource-clearance', `${Math.ceil(bottomBounds.bottom - controlsTop) + 10}px`);

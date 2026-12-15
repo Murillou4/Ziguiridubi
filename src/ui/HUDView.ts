@@ -297,6 +297,7 @@ export class HUDView {
       if (value.textContent === String(val)) continue;
 
       value.textContent = String(val);
+      chip.dataset.digits = String(Math.min(8, String(val).length));
       chip.setAttribute('aria-label', `${def.name}: ${val}`);
       if (animateGains && gain > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         for (const motion of value.getAnimations()) motion.cancel();
@@ -313,10 +314,10 @@ export class HUDView {
         previousGain?.cancel();
         badgeValue.textContent = `+${displayedGain}`;
         badge.animate([
-          { opacity: 0, transform: 'translateY(-3px) scale(.86)' },
+          { opacity: 0, transform: 'translateY(5px) scale(.8)' },
           { opacity: 1, transform: 'translateY(0) scale(1)', offset: .2 },
-          { opacity: 1, transform: 'translateY(2px)', offset: .68 },
-          { opacity: 0, transform: 'translateY(8px)' }
+          { opacity: 1, transform: 'translateY(-1px)', offset: .68 },
+          { opacity: 0, transform: 'translateY(-6px)' }
         ], { duration: 660, easing: 'ease-out' });
       }
     }
@@ -330,7 +331,8 @@ export class HUDView {
     for (const motion of icon.getAnimations()) motion.cancel();
     icon.animate([
       { transform: 'scale(1)' },
-      { transform: 'scale(1.15)', filter: 'brightness(1.45)', offset: .32 },
+      { transform: 'translateY(-1px) scale(1.17) rotate(-7deg)', filter: 'brightness(1.2)', offset: .32 },
+      { transform: 'scale(.97) rotate(2deg)', offset: .7 },
       { transform: 'scale(1)' }
     ], { duration: 280, easing: 'ease-out' });
   }

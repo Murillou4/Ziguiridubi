@@ -2,7 +2,7 @@ const TAU=Math.PI*2,N=9;
 function rng(a: number){return()=>{a=(a+0x6D2B79F5)>>>0;
   let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);
   return((t^t>>>14)>>>0)/4294967296}}
-const SH=[84,99,92],MD=[138,145,148],LT=[204,209,210];
+const SH=[55,68,74],MD=[120,132,130],LT=[215,211,184];
   const lerp=(a: number,b: number,t: number)=>a+(b-a)*t;
   const cl=(v: number)=>Math.max(0,Math.min(255,v))|0;
   const rgb=(c: number[],d = 0)=>{d=d||0;
@@ -46,7 +46,14 @@ export function buildRock(seed: number,size: number){
     const x=(r()-.5)*rx*3,y=ry*(.5+r()*.6),s=size*(.05+r()*.04),a=r()*TAU,col=tone(.5+r()*.3,tint);
   frags.push({p:[x+Math.cos(a)*s,y+Math.sin(a)*s*.7,x+Math.cos(a+2.3)*s,y+Math.sin(a+2.3)*s*.7,x+Math.cos(a+4.2)*s*.8,y+Math.sin(a+4.2)*s*.6],f:rgb(col)});
   }
-  return { faces, scars, frags, sw: rx * 1.2, sh: ry * .95, sx: size * .07, sy: ry * .18, scarF: rgb(tone(.9, tint)) };
+  // A patch of lichen follows a different facet on each boulder.
+  const i = Math.floor(r() * N);
+  const a = R2[i], b = R2[(i + 1) % N];
+  const flecks = Array.from({ length: 2 + Math.floor(r() * 5) }, () => {
+    const u = r(), v = .64 + r() * .26;
+    return { x: lerp(a[0], b[0], u) * v, y: lerp(-H, lerp(a[1], b[1], u), v), r: size * (.012 + .029 * r()) };
+  });
+  return { faces, scars, frags, flecks, sw: rx * 1.2, sh: ry * .95, sx: size * .07, sy: ry * .18, scarF: rgb(tone(.9, tint)) };
 }
 function poly(ctx: CanvasRenderingContext2D,p: number[]){ctx.beginPath();
   ctx.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)ctx.lineTo(p[i],p[i+1]);
@@ -82,6 +89,23 @@ export function drawRock(ctx: CanvasRenderingContext2D,s: ReturnType<typeof buil
     poly(ctx, face.p);
     ctx.fillStyle = face.f;
     ctx.fill();
+  }
+
+  for (const spot of s.flecks) {
+    ctx.fillStyle = spot.r > 1.5 ? '#93a367' : '#e7ddac';
+    ctx.beginPath();
+    ctx.ellipse(spot.x, spot.y, spot.r, spot.r * .56, -.3, 0, TAU);
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#3b3f49';
+  ctx.lineJoin = 'round';
+  if(stage > 0) {
+    ctx.lineWidth = 1 + stage*.34;
+    ctx.beginPath();
+    ctx.moveTo(-1,-18); ctx.lineTo(3,-12); ctx.lineTo(-2,-9);
+    if(stage > 1) {ctx.lineTo(3,-5);ctx.lineTo(1,3);}
+    if(stage > 2) {ctx.moveTo(-2,-9);ctx.lineTo(-8,-4);ctx.lineTo(-11,-6);ctx.lineTo(-16,-3);}
+    ctx.stroke();
   }
 
   if (stage >= 2) {

@@ -1,3 +1,5 @@
+import { drawFrontierItem } from './frontier-art.ts';
+import { paint as shapeFill, line, glint } from './illustration.ts';
 import { drawIronOreDrop, drawIronOrePile } from './world-iron-ore.ts';
 /**
  * world-drops.ts — Visual dos drops de recurso (itens soltos no chão)
@@ -62,15 +64,15 @@ const BOB_SPEED = 2.6; // rad/s
 const TILT_PER_VX = 0.004; // rad por unidade de vx (ajustar à escala de velocidade do jogo)
 const TILT_MAX = 0.55;
 
-const LAND_TIME = 0.15; // duração do pulinho ao tocar o chão (s)
-const LAND_SQUASH = 0.3; // intensidade do squash & stretch
+const LAND_TIME = 0.22; // duração do pulinho ao tocar o chão (s)
+const LAND_SQUASH = 0.2; // intensidade do squash & stretch
 const LAND_HOP = 2.5; // altura do pulinho (px)
 
 const SPARK_WINDOW = 0.3; // fração do ciclo em que a estrelinha fica visível
 const CULL_MARGIN = 26; // folga p/ sombra, halo e vapor ao cortar fora da tela
 
 // Cores fixas (acentos que não vêm de RESOURCES)
-const EDGE_LIGHT = '#fffbeb';
+const EDGE_LIGHT = '#ffedbe';
 const EDGE_DARK = 'rgba(44,30,18,0.30)';
 const SHADOW_COLOR = '#2c1e12';
 const SPARK_FILL = '#fffef5';
@@ -85,9 +87,6 @@ const NAIL = '#eef1f5';
 const WHITE = '#ffffff';
 const VAPOR = '#eef7ff';
 const VAPOR_EDGE = 'rgba(52,72,104,0.22)';
-const COIN_FONT = '700 7.5px system-ui, sans-serif';
-
-// Alvos de mistura p/ tons derivados de RESOURCES[id].color (quentes, não cinza puro)
 const LIGHT_TARGET = [255, 246, 224];
 const DARK_TARGET = [58, 36, 28];
 
@@ -244,10 +243,10 @@ function poly(ctx: Ctx, pts: Float32Array): void {
  */
 function paint(ctx: Ctx, fill: string, k: number, evenodd: boolean): void {
   setA(ctx, 1);
-  ctx.lineWidth = 3.8 * k;
+  ctx.lineWidth = 3.1 * k;
   ctx.strokeStyle = EDGE_DARK;
   ctx.stroke();
-  ctx.lineWidth = 2.6 * k;
+  ctx.lineWidth = 1.45 * k;
   ctx.strokeStyle = EDGE_LIGHT;
   ctx.stroke();
   ctx.fillStyle = fill;
@@ -276,6 +275,7 @@ function fillA(ctx: Ctx, color: string, alpha: number): void {
 
 /** wood — toquinho/tora curta com anel de crescimento e um brotinho */
 function drawWood(ctx: Ctx, p: Palette, time: number, phase: number): void {
+  ctx.rotate(-.19);
   // corpo + tampa num contorno só
   ctx.beginPath();
   rr(ctx, -7.5, -3.5, 13, 9, 3.2);
@@ -285,9 +285,9 @@ function drawWood(ctx: Ctx, p: Palette, time: number, phase: number): void {
   // sulcos da casca e brilho
   ctx.beginPath();
   ctx.moveTo(-5.5, -0.6);
-  ctx.lineTo(1.2, -0.6);
+  ctx.quadraticCurveTo(-2, -1.1, 1.2, -.28);
   ctx.moveTo(-5, 3.2);
-  ctx.lineTo(0.4, 3.2);
+  ctx.bezierCurveTo(-3, 2, -2, 4, .5, 2.8);
   strokeA(ctx, p.dark, 0.9, 0.55);
   ctx.beginPath();
   ctx.moveTo(-5.2, -2.2);
@@ -308,7 +308,7 @@ function drawWood(ctx: Ctx, p: Palette, time: number, phase: number): void {
   fillA(ctx, p.dark, 0.7);
 
   // brotinho de folha balançando
-  const sway = Math.sin(time * 2 + phase) * 0.15;
+  const sway = Math.sin(time * 2 + phase) * .26;
   ctx.beginPath();
   ctx.moveTo(-3, -3.2);
   ctx.lineTo(-3.3, -6.4);
@@ -322,6 +322,7 @@ function drawWood(ctx: Ctx, p: Palette, time: number, phase: number): void {
 
 /** planks — 2 tábuas empilhadas com veios e pregos */
 function drawPlanks(ctx: Ctx, p: Palette): void {
+  ctx.rotate(-.27);
   ctx.beginPath();
   rr(ctx, -7.5, 0, 15, 5.4, 1.7);
   rr(ctx, -6.3, -5.8, 14, 5.4, 1.7);
@@ -346,6 +347,8 @@ function drawPlanks(ctx: Ctx, p: Palette): void {
   ctx.lineTo(5.4, 3.6);
   strokeA(ctx, p.dark, 0.8, 0.5);
 
+  line(ctx, 'M-3 -2Q-1 -4 1 -2Q-1 -1 -3 -2M-3 4Q-2 2 1 2', p.dark, .46);
+
   // pregos
   ctx.beginPath();
   circ(ctx, -4.9, -3.1, 0.85);
@@ -359,31 +362,17 @@ function drawPlanks(ctx: Ctx, p: Palette): void {
 
 /** stone — pedrinha arredondada com faceta clara e rachadura sutil */
 function drawStone(ctx: Ctx, p: Palette): void {
-  // sombra interna (crescente escura embaixo/direita)
-  ctx.beginPath();
-  ell(ctx, 0.4, 1.2, 7.6, 6.2, -0.12);
-  paint(ctx, p.dark, 1, false);
-  ctx.beginPath();
-  ell(ctx, -0.6, 0.2, 6.8, 5.4, -0.12);
-  ctx.fillStyle = p.base;
-  ctx.fill();
-
-  // faceta clara
-  ctx.beginPath();
-  ell(ctx, -2.6, -2.1, 3.1, 1.8, -0.5);
-  fillA(ctx, p.light, 0.8);
-
-  // rachadura
-  ctx.beginPath();
-  ctx.moveTo(1.6, -3.3);
-  ctx.lineTo(0.6, -0.8);
-  ctx.lineTo(2.4, 0.8);
-  ctx.lineTo(1.6, 3);
-  strokeA(ctx, p.dark, 0.9, 0.55);
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#383941';
+  shapeFill(ctx,'M-8 1L-5 -5 1 -7 6 -4 8 2 4 6 -4 7Z',p.dark);
+  shapeFill(ctx,'M-8 1L-5 -5 1 -7 6 -4 2 1 -2 5Z',p.base,false);
+  shapeFill(ctx,'M-5 -5L1 -7 6 -4 -1 -3 -6 1Z',p.light,false);
+  line(ctx,'M-2 -3L1 0 -1 2 1 5',p.dark,.88);
 }
 
 /** ironIngot — lingote trapezoidal com reflexo diagonal */
 function drawIronIngot(ctx: Ctx, p: Palette, time: number, phase: number): void {
+  ctx.rotate(-.18);
   ctx.beginPath();
   poly(ctx, INGOT_BODY);
   paint(ctx, p.base, 1, false);
@@ -401,11 +390,13 @@ function drawIronIngot(ctx: Ctx, p: Palette, time: number, phase: number): void 
   ctx.beginPath();
   poly(ctx, INGOT_GLINT);
   fillA(ctx, WHITE, 0.35 + 0.15 * Math.sin(time * 1.6 + phase));
+  line(ctx, 'M1 1.5L2.5 3 4 1.5M2.5 1V3', '#727982', .57);
+  glint(ctx, -4.5, -2.8, 1.8 + Math.sin(time*3 + phase));
 }
 
 /** gears — engrenagem de 8 dentes com furo central, girando devagar */
 function drawGears(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  const ang = time * 0.9 + phase;
+  const ang = time * .8 + phase + .075*Math.sin(time*6.4+phase);
   ctx.rotate(ang);
   ctx.beginPath();
   poly(ctx, GEAR_PTS);
@@ -414,6 +405,7 @@ function drawGears(ctx: Ctx, p: Palette, time: number, phase: number): void {
   ctx.beginPath();
   circ(ctx, 0, 0, 4.3);
   strokeA(ctx, p.dark, 0.9, 0.4);
+  line(ctx,'M-4 0H-5M4 0H5M0 -4V-5M0 4V5','#fff4b6',1.1);
   ctx.rotate(-ang); // o brilho não gira junto: a luz vem sempre do mesmo lado
   ctx.beginPath();
   ctx.arc(0, 0, 6.1, 3.5, 4.7);
@@ -433,6 +425,7 @@ function drawSteamCore(ctx: Ctx, p: Palette, time: number, phase: number): void 
   ell(ctx, -2.4, -1.5, 1.8, 1.1, -0.6);
   fillA(ctx, WHITE, 0.75);
 
+  glint(ctx, -2, -1, 1.4 + .6*Math.sin(time*3 + phase));
   // anel
   ctx.beginPath();
   ell(ctx, 0, 1.4, 8.2, 2.6, -0.28);
@@ -484,6 +477,7 @@ function drawEtherCryst(ctx: Ctx, p: Palette, time: number, phase: number): void
   ctx.lineTo(0, 8.6);
   strokeA(ctx, WHITE, 0.7, 0.55);
 
+  glint(ctx,-2.2,-4.8,1.6 + pulse);
   // pulso de brilho
   ctx.beginPath();
   poly(ctx, CR_HEX);
@@ -519,6 +513,7 @@ function drawRelic(ctx: Ctx, p: Palette, time: number, phase: number): void {
   circ(ctx, 0, 1.6, 4.2);
   strokeA(ctx, GOLD, 1, 0.95);
 
+  line(ctx,'M-5 1.5H-7M5 1.5H7M0 6V8','#ffdb82',1.4);
   // gema central
   ctx.beginPath();
   poly(ctx, RELIC_GEM);
@@ -536,6 +531,7 @@ function drawRelic(ctx: Ctx, p: Palette, time: number, phase: number): void {
 
 /** blueprints — pergaminho enrolado azul com linhas de projeto */
 function drawBlueprints(ctx: Ctx, p: Palette): void {
+  ctx.rotate(-.29);
   ctx.beginPath();
   rr(ctx, -6.5, -4.2, 13, 8.4, 2.2);
   ell(ctx, 6.5, 0, 1.8, 4.2, 0);
@@ -583,7 +579,7 @@ function drawBlueprints(ctx: Ctx, p: Palette): void {
 
 /** coins — moeda dourada girando (escala X varia com cos) */
 function drawCoins(ctx: Ctx, p: Palette, time: number, phase: number): void {
-  const c = Math.cos(time * 3.2 + phase);
+  const c = Math.cos(time * 2.6 + phase + .32*Math.sin(time*5.2+phase));
   const scX = Math.max(0.16, c < 0 ? -c : c);
   ctx.scale(scX, 1);
 
@@ -604,12 +600,8 @@ function drawCoins(ctx: Ctx, p: Palette, time: number, phase: number): void {
   // símbolo só aparece quando a moeda está de frente (senão fica espremido)
   const sa = clamp((scX - 0.4) * 4, 0, 1);
   if (sa > 0) {
-    ctx.font = COIN_FONT;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = p.dark;
     setA(ctx, sa);
-    ctx.fillText('$', 0, 0.5);
+    shapeFill(ctx,'M0 -3.7L1 -1 3.5 0 1 1 0 3.7 -1 1 -3.5 0 -1 -1Z','#985124',false);
     setA(ctx, 1);
   }
 
@@ -625,10 +617,10 @@ const SHAPES: Record<string, DropShape | undefined> = {
   gears: { draw: drawGears, bottom: 7.4 },
   steamCore: { draw: drawSteamCore, bottom: 7.6 },
   etherCryst: { draw: drawEtherCryst, bottom: 8.6 },
-  skyOre: { draw: drawStone, bottom: 7.4 },
-  etherFiber: { draw: drawWood, bottom: 5.5 },
-  skySteel: { draw: drawIronIngot, bottom: 5.5 },
-  etherThread: { draw: drawPlanks, bottom: 5.4 },
+  skyOre: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'skyOre', t, ph), bottom: 7 },
+  etherFiber: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'etherFiber', t, ph), bottom: 7 },
+  skySteel: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'skySteel', t, ph), bottom: 7 },
+  etherThread: { draw: (ctx, _p, t, ph) => drawFrontierItem(ctx, 'etherThread', t, ph), bottom: 7 },
   relic: { draw: drawRelic, bottom: 7.4 },
   blueprints: { draw: drawBlueprints, bottom: 4.2 },
   coins: { draw: drawCoins, bottom: 6.4 },
@@ -773,7 +765,7 @@ export function drawDropItem(
   // ── no ar vs. no chão ──
   const air = zz > 0.05 ? (zz < 4 ? zz * 0.25 : 1) : 0; // 0..1
   const ground = 1 - (zz < 6 ? zz / 6 : 1); // 1 no chão, some ao subir
-  const bob = (0.5 + 0.5 * Math.sin(time * BOB_SPEED + phase)) * BOB_AMP * ground;
+  const bob = (.52 + .42 * Math.sin(time * BOB_SPEED + phase) + .06*Math.cos(time * BOB_SPEED*2 + phase*2)) * BOB_AMP * ground;
   const h = zz + bob + hop;
 
   let tilt = clamp(vx * TILT_PER_VX, -TILT_MAX, TILT_MAX);

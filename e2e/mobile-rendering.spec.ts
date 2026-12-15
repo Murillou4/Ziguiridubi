@@ -162,3 +162,24 @@ test('move e aciona golpe e dash com dois dedos no Chromium', async ({ page, con
   await expect.poll(() => page.evaluate(() => window.gameApp.services.input.virtualJoystick.state.active)).toBe(false);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 });
+
+test('mantém a dica fora das barras e dos controles ao girar o celular', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Verifica o layout de toque.');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.locator('#btnStartGame').tap();
+  await expect(page.locator('#titleScreen')).toBeHidden();
+  const hint = page.locator('.tutorial-hint');
+  await expect(hint).toBeVisible();
+  for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => hint.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) return ['tela'];
+      return ['.hud-travel', '.hud-dock', '#touchJoystickZone', '.hud-touch-actions'].filter(selector => {
+        const other = document.querySelector(selector)!.getBoundingClientRect();
+        return box.left < other.right && box.right > other.left && box.bottom > other.top && box.top < other.bottom;
+      });
+    })).toEqual([]);
+    await expect(page.locator('.hud-resources')).toBeVisible();
+  }
+});

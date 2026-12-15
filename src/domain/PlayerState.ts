@@ -1,5 +1,7 @@
 import { PlayerState } from './types.ts';
 
+export const DASH_DURATION = .18;
+
 export function createDefaultPlayer(): PlayerState {
   return {
     x: 0,

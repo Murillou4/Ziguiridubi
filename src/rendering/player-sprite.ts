@@ -1,3 +1,4 @@
+import { glint, line, paint as detail } from './illustration.ts';
 /**
  * player-sprite.ts
  * ----------------------------------------------------------------------------
@@ -31,6 +32,7 @@ export interface PlayerPose {
   time: number;
   moving?: boolean;
   stride?: ExplorerStride;
+  dashProgress?: number;
   /** Progresso do golpe da ferramenta: 0 = sem golpe; (0, 1] = golpe em andamento. */
   swing?: number;
   tool?: 'axe' | 'pickaxe';
@@ -244,9 +246,10 @@ function solveSwing(kf: readonly number[], s: number, mir: boolean): void {
     bs = 1;
   } else {
     const u = (s - 0.5) / 0.5;
-    const e = u * u * (3 - 2 * u); // recuperação suave
-    th = lerp(kf[2], kf[3], e);
-    ga = lerp(kf[6], kf[7], e);
+    const e = u * u * (3 - 2 * u);
+    const follow = Math.sin(u * Math.PI * 2) * (1-u)**2;
+    th = lerp(kf[2], kf[3], e) + follow*7;
+    ga = lerp(kf[6], kf[7], e) + follow*13;
     bs = lerp(1, bsR, e);
   }
   if (activeTool === 'pickaxe') {
@@ -277,24 +280,28 @@ function animate(pose: PlayerPose): void {
     ? .94 + .04 * Math.sin(t * 5.4) + .02 * Math.sin(t * 8.3)
     : 0;
   A.lanternLight = undefined;
-  A.p = t * TAU * 1.9; // ~1,9 ciclos (3,8 passos) por segundo
+  // Both outfits follow distance, including slow approaches and diagonal movement.
+  A.p = moving && pose.stride
+    ? (pose.stride.dashing ? Math.PI*.5 : explorerStridePhase(pose.stride.distance))
+    : t * TAU * 1.9;
 
   if (moving) {
-    A.bob = Math.abs(Math.cos(A.p)) * 1.4; // corpo sobe quando as pernas se cruzam
+    A.bob = .18 + Math.cos(A.p)**2 * 1.12; // corpo sobe quando as pernas se cruzam
     A.pack = 0.07 * Math.sin(2 * A.p - 1.0) + 0.02;
-    A.mug = 0.24 * Math.sin(2 * A.p - 1.7);
+    A.mug = .21*Math.sin(A.p-.58) + .095*Math.sin(2*A.p-1.7);
     A.pouch = 0.2 * Math.sin(2 * A.p - 0.5);
     A.rib1 = 0.5 * Math.sin(2 * A.p - 0.8) + 0.3;
     A.rib2 = 0.5 * Math.sin(2 * A.p - 1.7) + 0.3;
     A.hair = 0.5 * Math.sin(2 * A.p - 0.6);
   } else {
-    A.bob = (0.5 + 0.5 * Math.sin(t * Math.PI)) * 0.9; // respiração de ~2s
-    A.pack = 0;
-    A.mug = 0;
-    A.pouch = 0;
-    A.rib1 = 0;
-    A.rib2 = 0;
-    A.hair = 0;
+    const breath = t * 2.6;
+    A.bob = .36 + .32*Math.sin(breath) + .085*Math.sin(2*breath-.4);
+    A.pack = .013*Math.sin(breath-.42);
+    A.mug = .055*Math.sin(breath-.9);
+    A.pouch = .025*Math.sin(breath-.56);
+    A.rib1 = .21*Math.cos(t*2.1);
+    A.rib2 = .26*Math.cos(t*2.1-.74);
+    A.hair = .12*Math.sin(t*1.94);
   }
   A.oy = -A.bob;
   A.ox = 0;
@@ -527,6 +534,9 @@ function drawTool(c: Ctx, hx: number, hy: number, fm: number): void {
   c.lineWidth = toolLevel >= 3 ? 1.7 : 1.05;
   c.stroke();
 
+  if (pickaxe) line(c,'M-6 -16L-3 -16M3 -16L7 -15','#f8e3bc',.68);
+  else detail(c,'M5 -16L10 -20 11 -16 8 -13Z','#fff2c73d',false);
+  if (A.sw > .27 && A.sw < .53) glint(c,pickaxe ? 8 : 10,-15.7,2.1*Math.sin((A.sw-.27)/.26*Math.PI));
   if (toolLevel === TOOL_HEADS.length - 1) {
     c.beginPath();
     const x = pickaxe ? 4.9 : 7;
@@ -630,7 +640,7 @@ function drawTrail(c: Ctx, kf: readonly number[], sx: number, sy: number, mir: b
 }
 
 function lanternArm(c: Ctx, x: number, y: number, view: ExplorerView, illustrated: boolean, verticalScale = 1): void {
-  const sway = A.moving ? Math.sin(A.p) * .12 : 0;
+  const sway = A.moving ? .19*Math.sin(A.p-.64) + .04*Math.sin(A.p*2) : A.mug;
   A.lanternLight = drawRaisedLanternArm(c, x, y, view, sway, A.lanternIntensity,
     verticalScale, illustrated ? undefined : top.sleeve.base);
 }
@@ -648,8 +658,10 @@ function toolArm(
   const s = A.sw;
   solveSwing(kf, s, mir);
   if (s > 0.3 && s < 0.64) drawTrail(c, kf, sx, sy, mir, fm);
-  const hx = sx + ARM_L * Math.cos(A.th);
-  const hy = sy + ARM_L * Math.sin(A.th) + (s === 0 ? handDy : 0);
+  const swing = s === 0 && A.moving && kf === KF_SIDE ? Math.sin(A.p-.28) : 0;
+  const hx = sx + ARM_L * Math.cos(A.th) - 1.4*swing;
+  const hy = sy + ARM_L * Math.sin(A.th) + (s === 0 ? handDy : 0) - .35*swing*swing;
+  A.ga += swing*.086;
   if (atlas) drawIllustratedArm(c, atlas, sx, sy, hx, hy, false);
   else armTubes(c, sx, sy, hx, hy, false);
   drawTool(c, hx, hy, fm);
@@ -843,13 +855,13 @@ function fringePath(c: Ctx): void {
 function drawBraid(c: Ctx, facing: 'front' | 'back' | 'side'): void {
   if (outfit.hair !== 'braid') return;
 
-  const x = facing === 'front' ? 5.6 : facing === 'back' ? -3.5 : -6.5;
+  const x = facing === 'front' ? 6.8 : facing === 'back' ? -3.5 : -6.5;
   const bend = facing === 'front' ? 1 : -1;
   c.save();
   c.translate(x, -26.5);
   c.rotate(bend * -.16 + A.hair * .23 - A.ox * .04);
   for (let i = 0; i < 5; i++) {
-    const offset = i % 2 === 0 ? -.65 : .65;
+    const offset = (i % 2 === 0 ? -.58 : .58) + .14*i*A.hair;
     paintEllipse(c, hair, offset, 1.9 + i * 2.3, 2.3 - i * .22, 1.9 - i * .12, .7);
   }
   paintEllipse(c, hair, bend * .35, 12.8, 1.2, 1.65, .65);
@@ -886,7 +898,14 @@ function ribbons(c: Ctx, x: number, y: number, side: boolean): void {
 function drawHeadwear(c: Ctx, face: number): void {
   if (outfit.headwear === 'none') return;
   if (outfit.headwear === 'trailCap') {
+    c.save();
+    c.translate(0,1.4);
     drawTrailCap(c, face);
+    if (face !== 1) {
+      detail(c,'M-2 -38L0 -39.5 2 -38V-35H-2Z','#7d3f30',false);
+      glint(c,0,-37,1.85);
+    }
+    c.restore();
     return;
   }
   const hx = face === 2 ? 0.6 : 0;
@@ -978,7 +997,8 @@ function drawNeckwear(c: Ctx, side: boolean): void {
   c.save();
   c.translate(x - 3, -20.1);
   c.rotate(-.31 + A.rib2 * .35);
-  paintRRect(c, scarf, -.8, -.5, 2.2, 4.5, .6, .65);
+  paintRRect(c, scarf, -.8, -.5, 2.2, 5.6, .6, .65);
+  line(c,'M-.5 3.7H1',scarf.light,.64);
   paintEllipse(c, scarf, .5, 0, 1.3, 1.05, .65);
   c.restore();
 }
@@ -1003,9 +1023,13 @@ function legFront(c: Ctx, side: number, ph: number, back: boolean): void {
 function legSide(c: Ctx, ph: number, far: boolean): void {
   const s = Math.sin(ph);
   const fx = A.moving ? s * 4.4 : far ? -1.2 : 1.2;
-  const lift = A.moving ? Math.max(0, Math.cos(ph)) * 2.6 : 0;
+  const lift = A.moving ? Math.max(0, Math.cos(ph))**1.45 * 3.1 : 0;
   tube(c, 0.2 + A.ox, -9.4 + A.oy, fx, -4.6 - lift, 4.8, far ? bottoms.far : bottoms.near);
   const bt = far ? boots.far : boots.near;
+  c.save();
+  c.translate(fx,-lift-2);
+  c.rotate(A.moving ? -.14*s : 0);
+  c.translate(-fx,lift+2);
   paintRRect(c, bt, fx - 3.2, -4.9 - lift, 8.2, 5.0, 2.2);
   c.strokeStyle = bt.line;
   c.lineWidth = 0.8;
@@ -1015,6 +1039,7 @@ function legSide(c: Ctx, ph: number, far: boolean): void {
   c.stroke();
   c.fillStyle = bt.light;
   c.fillRect(fx + .3, -3.3 - lift, 2.4, .55);
+  c.restore();
 }
 
 // ============================================================================
@@ -1318,9 +1343,9 @@ function drawIllustratedExplorer(c: Ctx, atlas: HTMLImageElement, pose: PlayerPo
   let bodyY = A.oy;
   let breathingScale = 1;
   if (stride && walking) {
-    const phase = explorerStridePhase(stride.distance);
-    A.p = phase;
-    bodyY = stride.dashing ? -.75 : -.45 * (1 - Math.cos(phase * 2)) * Math.min(1, stride.speed / 70);
+    const phase = A.p - Math.PI*.25;
+    bodyY = stride.dashing ? -.75 : -(.18 + Math.sin(phase)**2 * .93) * Math.min(1,stride.speed/70);
+    bodyY += Math.max(0,A.ox)*.31;
   }
 
   c.save();
@@ -1336,6 +1361,11 @@ function drawIllustratedExplorer(c: Ctx, atlas: HTMLImageElement, pose: PlayerPo
     c.translate(0, -waistY);
   } else {
     c.translate(A.ox, bodyY);
+    if(walking) {
+      c.translate(0,-10.5);
+      c.rotate(side ? .038 + .017*Math.sin(2*A.p-.45) : .027*Math.sin(A.p));
+      c.translate(0,10.5);
+    }
   }
   if (lanternBehind) lanternArm(c, sx + 1.1, sy, 'up', true, breathingScale);
   if (view === 'down' && packOpen > .03) packFront(c);
@@ -1414,6 +1444,14 @@ export function drawPlayer(ctx: Ctx, x: number, y: number, pose: PlayerPose, opt
   ctx.scale(scale, scale);
   if (shadow) drawShadow(ctx, pose.facing);
   if (pose.facing === "left") ctx.scale(-1, 1);
+  if (pose.stride?.dashing) {
+    const profile = pose.facing === 'left' || pose.facing === 'right';
+    const u = pose.dashProgress;
+    // Drive through the first step, then pull upright just before landing.
+    const push = u === undefined ? .68 : Math.sin(Math.PI * Math.sqrt(u));
+    ctx.rotate(profile ? .29 * push : 0);
+    ctx.scale(profile ? 1 + .046 * push : 1, 1 - .12 * push);
+  }
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   const defaultExplorer = pose.appearance?.variant !== 'female'

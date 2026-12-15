@@ -17,6 +17,18 @@ describe('getAirshipFlightPose', () => {
     expect(AIRSHIP_DOCK_POSITION.y - 28 + pose!.y - 55 * pose!.scale).toBeGreaterThan(hub.y + hub.h / 2);
   });
 
+  it('gains height before crossing the shore and retraces the curve during arrival', () => {
+    const ascent = getAirshipFlightPose({ ...flight, elapsed: 1 })!;
+    expect(ascent.y).toBeLessThan(0);
+    for (const fraction of [.25, .5, .75, .95]) {
+      const departure = getAirshipFlightPose({ ...flight, elapsed: 4 * fraction })!;
+      const arrival = getAirshipFlightPose({ ...flight, elapsed: flight.duration - 5 * fraction })!;
+      expect(arrival.x).toBeCloseTo(departure.x);
+      expect(arrival.y).toBeCloseTo(departure.y);
+      expect(arrival.opacity).toBeCloseTo(departure.opacity);
+    }
+  });
+
   it.each([30, 2])('stays outside the scene midflight on a %ss route', duration => {
     expect(getAirshipFlightPose({ ...flight, duration, elapsed: duration / 2 })).toBeNull();
   });

@@ -1,3 +1,4 @@
+import { DASH_DURATION } from '../domain/PlayerState.ts';
 import { DerivedStats, GameState, PlayerState, ResourceNode } from '../domain/types.ts';
 import {
   COLLISION_STEP, findClearPlayerPosition, findPlayerRoute, isPlayerLineClear,
@@ -48,7 +49,7 @@ export class PlayerSystem {
 
     player.dashDirX = dx;
     player.dashDirY = dy;
-    player.dashTimer = 0.18;
+    player.dashTimer = DASH_DURATION;
     player.dashCooldown = stats.dashCooldown;
     player.moveTarget = null;
 

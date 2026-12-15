@@ -141,9 +141,10 @@ export class CanvasRenderer {
     const h = this.height;
     const weather = realTime?.weather;
     const reducedMotion = this.reducedMotion.matches;
+    const ambientTime = reducedMotion ? 0 : worldTime;
 
     // 1. Céu / Mar de Nuvens
-    this.worldRenderer.renderSky(ctx, w, h, realTime?.sky);
+    this.worldRenderer.renderSky(ctx, w, h, realTime?.sky, ambientTime);
     if (weather && !reducedMotion) this.worldRenderer.renderLightning(ctx, w, h, weather);
 
     ctx.save();
@@ -162,7 +163,7 @@ export class CanvasRenderer {
     view.y1 = this.camera.y + halfH;
 
     // 2. Nuvens abaixo das ilhas
-    this.worldRenderer.renderClouds(ctx, worldSystem.clouds, worldTime, view, realTime?.sky, realTime?.lighting);
+    this.worldRenderer.renderClouds(ctx, worldSystem.clouds, ambientTime, view, realTime?.sky, realTime?.lighting);
 
     // 3. Ilhas Flutuantes + terreno vivo (grama, flores, cogumelos, raízes)
     if (realTime) {
@@ -178,18 +179,18 @@ export class CanvasRenderer {
     }
     const renderScale = this.dpr * this.camera.zoom;
     this.worldRenderer.renderIslands(
-      ctx, worldSystem.islands, state, worldTime, view, player, realTime?.lighting, worldSystem.nodes, renderScale
+      ctx, worldSystem.islands, state, ambientTime, view, player, realTime?.lighting, worldSystem.nodes, renderScale
     );
     if (weather && !reducedMotion) this.worldRenderer.renderRainSplashes(ctx, worldSystem.islands, view, worldTime, weather.intensity);
 
-    renderDefenseAreas(ctx, state);
+    renderDefenseAreas(ctx, state, ambientTime);
 
     // 4. Obras e construções no mapa
     this.buildingRenderer.beginFrame(renderScale);
     this.resourceRenderer.beginFrame(renderScale);
     const nearbyBlueprint = showGuides ? buildingSystem.getNearbyBlueprint(player.x, player.y, state) : null;
     const guideOptions = {
-      worldTime,
+      worldTime, reducedMotion,
       nearbyBlueprintId: nearbyBlueprint?.id,
       trackedBlueprintId: state.trackedBuildId
     };
@@ -206,6 +207,7 @@ export class CanvasRenderer {
       if ((merchantGroundY > playerDepth) === foreground &&
         intersectsView(view, MERCHANT_POSITION.x - 100, merchantGroundY - 120, MERCHANT_POSITION.x + 100, merchantGroundY + 45)) {
         this.buildingRenderer.renderMerchantStall(ctx, MERCHANT_POSITION.x, MERCHANT_POSITION.y, {
+          time: ambientTime,
           active: activeModal === 'modalMerchant' ? 1 : 0
         });
       }
@@ -213,24 +215,25 @@ export class CanvasRenderer {
       if ((warehouseGroundY > playerDepth) === foreground &&
         intersectsView(view, WAREHOUSE_POSITION.x - 100, warehouseGroundY - 120, WAREHOUSE_POSITION.x + 100, warehouseGroundY + 45)) {
         this.buildingRenderer.renderWorkbenchAndWarehouse(ctx, WAREHOUSE_POSITION.x, WAREHOUSE_POSITION.y, {
+          time: ambientTime,
           active: activeModal === 'modalWorkshop' ? 1 : this.effectsRenderer.warehouseOpening
         });
       }
       const dockWarehouse = AIRSHIP_WAREHOUSE_POSITION;
       if (state.builds.airshipDock?.built && (dockWarehouse.y > playerDepth) === foreground &&
         intersectsView(view, dockWarehouse.x - 90, dockWarehouse.y - 95, dockWarehouse.x + 90, dockWarehouse.y + 50)) {
-        drawDockWarehouse(ctx, AIRSHIP_WAREHOUSE_POSITION.x, AIRSHIP_WAREHOUSE_POSITION.y, countStoredFlights(state.airship) > 0);
+        drawDockWarehouse(ctx, AIRSHIP_WAREHOUSE_POSITION.x, AIRSHIP_WAREHOUSE_POSITION.y, countStoredFlights(state.airship) > 0, ambientTime);
       }
       this.resourceRenderer.renderNodes(ctx, stats, worldTime, player, foreground, reducedMotion);
-      renderEndgameSites(ctx, state, view, playerDepth, foreground);
+      renderEndgameSites(ctx, state, view, playerDepth, foreground, ambientTime);
     };
     drawScenery(false);
 
     // 7. Indicador de destino ao clicar no chão
-    this.effectsRenderer.renderMoveTarget(ctx, player, worldTime);
+    this.effectsRenderer.renderMoveTarget(ctx, player, ambientTime);
 
     // 8. Orbes de Recursos no Chão
-    this.effectsRenderer.renderDrops(ctx, drops, worldTime, view);
+    this.effectsRenderer.renderDrops(ctx, drops, ambientTime, view);
 
     // 8b. Marcação no chão do recurso selecionado
     this.effectsRenderer.renderAttackTarget(ctx, player, stats);
@@ -244,18 +247,18 @@ export class CanvasRenderer {
     drawScenery(true);
 
     // 10. Seta Guia para Projeto Rastreado
-    if (showGuides && !tutorial) this.effectsRenderer.renderProjectTrackerArrow(ctx, player, state);
+    if (showGuides && !tutorial) this.effectsRenderer.renderProjectTrackerArrow(ctx, player, state, ambientTime);
 
     // 11. Drones Autônomos
-    this.droneRenderer.renderDrones(ctx, drones, worldTime, view, renderScale);
-    renderDroneSurveys(ctx, state, view, worldTime);
-    this.buildingRenderer.renderAirshipFlight(ctx, state, worldTime, view);
+    this.droneRenderer.renderDrones(ctx, drones, worldTime, view, renderScale, reducedMotion);
+    renderDroneSurveys(ctx, state, view, ambientTime);
+    this.buildingRenderer.renderAirshipFlight(ctx, state, ambientTime, view);
 
     const lighting = realTime?.lighting;
     if (lighting) (this.sceneLighting ??= new SceneLighting()).render(ctx, view, lighting, lanternLight, state, worldSystem.nodes);
 
     // 11b. Borboletas, vaga-lumes e pétalas à deriva
-    this.worldRenderer.renderAmbient(ctx, worldSystem.islands, state, worldTime, view, realTime?.lighting);
+    this.worldRenderer.renderAmbient(ctx, worldSystem.islands, state, ambientTime, view, realTime?.lighting);
 
     // 12. Partículas & Textos Flutuantes
     this.effectsRenderer.renderWarehouseTransfers(ctx, view);
@@ -267,9 +270,9 @@ export class CanvasRenderer {
 
     if (storm) this.worldRenderer.renderStormDischarge(ctx, storm.strike, storm.discharge);
     ctx.restore();
-    if (weather) this.worldRenderer.renderRain(ctx, w, h, worldTime, weather, reducedMotion);
+    if (weather) this.worldRenderer.renderRain(ctx, w, h, ambientTime, weather, reducedMotion);
     if (tutorial && tutorial.action !== 'deposit') {
-      drawWorldTutorial(ctx, tutorial, this.camera, player, w, h, reducedMotion ? 0 : worldTime);
+      drawWorldTutorial(ctx, tutorial, this.camera, player, w, h, ambientTime);
     }
 
     // A dica espera o jogador desacelerar perto do alvo acionado por [E].

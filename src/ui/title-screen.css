@@ -10,11 +10,43 @@
   inset: 0;
   z-index: 1;
   visibility: hidden;
+  overflow: hidden;
   pointer-events: none;
   background: #173b3d url('./assets/title-valley.webp') center 48% / cover no-repeat;
 }
 
 #gameCanvas[data-frame-pending] + #gameBackdrop { visibility: visible; }
+
+/* Coordinates in the original 1600 × 1000 cover, with the same crop as background-size: cover. */
+#gameBackdrop::after {
+  --cover-width: max(100vw, 160vh);
+  --cover-width: max(100vw, 160dvh);
+  content: '';
+  position: absolute;
+  width: calc(var(--cover-width) * .31875);
+  aspect-ratio: 51 / 32;
+  left: calc(50% + var(--cover-width) * .020625);
+  top: calc(48% - var(--cover-width) * .193125);
+  background: url('./assets/title-airship.webp') center / contain no-repeat;
+  transform-origin: 56% 52%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #gameCanvas[data-frame-pending] + #gameBackdrop::after { animation: moored 7.8s ease-in-out infinite; }
+  .title-compass svg { animation: compass-settle 1.1s cubic-bezier(.2,.8,.24,1); }
+  .title-start svg:last-child { transition: transform .24s ease; }
+  .title-start:hover svg:last-child { transform: translateX(4px); }
+  .title-profile .title-chevron { transition: rotate .2s ease; }
+}
+@keyframes moored {
+  0%,100% { transform: translate(-.7%,1.8%) rotate(-1deg); }
+  45% { transform: translate(.8%,-2.4%) rotate(.9deg); }
+  71% { transform: translate(.25%,-.4%) rotate(-.35deg); }
+}
+@keyframes compass-settle {
+  from { transform: rotate(-44deg); }
+  55% { transform: rotate(8deg); }
+  80% { transform: rotate(-3deg); }
+}
 
 .title-screen {
   --title-ink: #fff2d8;
@@ -75,9 +107,9 @@
 }
 
 .title-home h1 {
-  margin: 0 0 .12em;
+  margin: 0 0 .23em;
   font: 700 clamp(3.2rem, 10.5vw, 8.6rem)/.84 'Cormorant Garamond', Georgia, serif;
-  letter-spacing: -.062em;
+  letter-spacing: -.045em;
   color: var(--title-ink);
   text-shadow: 0 3px 0 #203839, 0 7px 28px #0b1e24c0;
 }
@@ -273,6 +305,13 @@
     background-image: url('./assets/title-valley-mobile.webp');
     background-position: center 40%;
   }
+  #gameBackdrop::after {
+    --cover-width: max(100vw, 63.38vh);
+    --cover-width: max(100vw, 63.38dvh);
+    width: calc(var(--cover-width) * .566667);
+    left: calc(50% - var(--cover-width) * .347778);
+    top: calc(40% - var(--cover-width) * .516667);
+  }
   .title-screen {
     background: linear-gradient(0deg, #0d252b 6%, #0e252cf2 26%, #0e252c80 44%, #0e252c15 66%, transparent 82%),
       linear-gradient(180deg, #0e252c76, transparent 22%);
@@ -282,7 +321,7 @@
     padding-block-end: max(2rem, calc(env(safe-area-inset-bottom) + 1rem));
   }
   .title-home { align-self: end; justify-self: stretch; padding-block-end: 0; }
-  .title-home h1 { font-size: clamp(3.2rem, 15.2vw, 5.7rem); }
+  .title-home h1 { font-size: clamp(3.2rem, 15.9vw, 5.7rem); }
   .title-description { margin-block: .7rem 1.2rem; }
   .title-compass { margin-bottom: .6rem; }
   .title-menu { width: 100%; }
@@ -293,7 +332,7 @@
   .title-layout { padding-block: max(.7rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom)); gap: .4rem; }
   .title-home { padding-block-end: 0; }
   .title-home h1 { font-size: clamp(3.2rem, 10vw, 5.4rem); }
-  .title-description { margin-block: .65rem 1rem; }
+  .title-description { margin-block: .9rem 1rem; }
   .title-compass { margin-bottom: .4rem; }
   .title-compass svg { width: 1.65rem; }
 }

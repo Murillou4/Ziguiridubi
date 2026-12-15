@@ -2,7 +2,8 @@ import { AudioSettings } from '../domain/types.ts';
 
 export class LofiMusic {
   private isLoopRunning: boolean = false;
-  private chordIndex: number = 0;
+  // Upper chord voices form a four-bar question and answer.
+  private readonly melody = [[2, 4, 3], [2, 1, -1], [1, 3, 2], [3, 2, -1]];
   private stepIndex: number = 0;
   private stepAccumulatorSec: number = 0;
   private readonly stepDurationSec: number = 0.415;
@@ -26,7 +27,7 @@ export class LofiMusic {
     for (let i = 0; i < bufferSize; i++) {
       const white = Math.random() * 2 - 1;
       const crackle = Math.random() > 0.9978 ? Math.random() * 0.3 - 0.15 : 0;
-      data[i] = white * 0.007 + crackle * 0.16;
+      data[i] = white * .0055 + crackle * .11 + (i ? data[i-1] * .22 : 0);
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
@@ -49,7 +50,7 @@ export class LofiMusic {
     this.isLoopRunning = true;
     this.stepAccumulatorSec = 0;
     this.stepIndex = 0;
-    this.chordIndex = 0;
+    this.night = false;
     this.playStep(ctx, musicGain, settings);
   }
 
@@ -81,15 +82,19 @@ export class LofiMusic {
     if (!ctx || ctx.state !== 'running' || settings.musicMuted) return;
     const stepInBar = this.stepIndex % 8;
 
+    const bar = Math.floor(this.stepIndex / 8) % this.chords.length;
+    const chord = this.chords[bar];
     if (stepInBar === 0) {
-      const chord = this.chords[this.chordIndex % this.chords.length];
-      this.playChord(ctx, musicGain, chord, 3.2);
-      this.chordIndex++;
+      this.playChord(ctx, musicGain, chord, this.night ? 3.65 : 3.25);
+      this.playPluck(ctx, musicGain, chord[0] * .5, 1.75, 0, .076);
     }
-    if (stepInBar === 3 || (stepInBar === 6 && Math.random() > 0.35)) {
-      const chord = this.chords[(this.chordIndex - 1 + this.chords.length) % this.chords.length];
-      const note = chord[Math.floor(Math.random() * chord.length)] * 2;
-      this.playPluck(ctx, musicGain, note, 0.65);
+    const index = stepInBar === 3 ? 0 : stepInBar === 5 ? 1 : stepInBar === 6 ? 2 : -1;
+    if (index >= 0 && (!this.night || index !== 1)) {
+      const voice = this.melody[bar][index];
+      if (voice >= 0) {
+        const delay = stepInBar % 2 ? .034 : 0;
+        this.playPluck(ctx, musicGain, chord[voice] * 2, this.night ? 1.22 : .83, delay, index === 1 ? .031 : .047);
+      }
     }
     if (stepInBar === 0 || (!this.night && stepInBar === 5)) this.playKick(ctx, musicGain);
     else if (stepInBar === 2 || stepInBar === 6) this.playRim(ctx, musicGain);
@@ -106,7 +111,7 @@ export class LofiMusic {
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(0.11, now + 0.16);
+    env.gain.linearRampToValueAtTime(this.night ? .082 : .095, now + .16);
     env.gain.exponentialRampToValueAtTime(0.0008, now + duration);
 
     filter.connect(env);
@@ -115,21 +120,21 @@ export class LofiMusic {
     freqs.forEach((f, idx) => {
       const osc = ctx.createOscillator();
       osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(f + (Math.random() - 0.5) * 1.3, now);
+      osc.frequency.setValueAtTime(f * (1 + (idx % 2 ? .0012 : -.0008)), now);
       osc.connect(filter);
       osc.start(now + idx * 0.025);
       osc.stop(now + duration + 0.05);
     });
   }
 
-  private playPluck(ctx: AudioContext, dest: AudioNode, freq: number, duration: number): void {
-    const now = ctx.currentTime;
+  private playPluck(ctx: AudioContext, dest: AudioNode, freq: number, duration: number, delay: number, level: number): void {
+    const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(0.05, now + 0.03);
+    env.gain.linearRampToValueAtTime(level, now + .022);
     env.gain.exponentialRampToValueAtTime(0.0005, now + duration);
     osc.connect(env);
     env.connect(dest);
@@ -144,7 +149,8 @@ export class LofiMusic {
     osc.frequency.setValueAtTime(92, now);
     osc.frequency.exponentialRampToValueAtTime(40, now + 0.14);
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.12, now);
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(this.night ? .072 : .105, now + .004);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(env);
     env.connect(dest);
@@ -153,13 +159,14 @@ export class LofiMusic {
   }
 
   private playRim(ctx: AudioContext, dest: AudioNode): void {
-    const now = ctx.currentTime;
+    const now = ctx.currentTime + .014;
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(300, now);
     osc.frequency.exponentialRampToValueAtTime(135, now + 0.05);
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.04, now);
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(this.night ? .018 : .033, now + .003);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     osc.connect(env);
     env.connect(dest);

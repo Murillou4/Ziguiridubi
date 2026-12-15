@@ -5,8 +5,8 @@ const COR_DIREITA = "#94a3b8";
 const COR_ESQUERDA = "#64748b";
 const COR_BAIXO = "#475569";
 const COR_BRILHO = "#bcc7d4";
-const COR_FERRUGEM = "#c2410c"; // veios de hematita
-const COR_FERRUGEM_LUZ = "#fb923c";
+const COR_FERRUGEM = "#c75b32"; // veios de hematita
+const COR_FERRUGEM_LUZ = "#ffc275";
 const COR_SOMBRA = "rgba(30,41,59,0.28)";
 const COR_HALO = "rgba(203,213,225,0.13)";
 const COR_FAISCA = "#f8fafc";
@@ -105,6 +105,11 @@ function bloco(ctx: CanvasRenderingContext2D): void {
 
 export function drawIronOrePile(ctx: CanvasRenderingContext2D): void {
   bloco(ctx);
+  ctx.strokeStyle = COR_FERRUGEM;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-5,-4); ctx.lineTo(-2,-2); ctx.lineTo(-2,1); ctx.lineTo(2,2); ctx.lineTo(4,6);
+  ctx.stroke();
 
   // pedacinho menor ao lado, dá cara de "monte"
   ctx.save();

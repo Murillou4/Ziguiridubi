@@ -88,7 +88,7 @@ function drawTrail(
   }
   if (impact) return;
 
-  const tip = length * (reducedMotion ? .82 : .30 + .62 * progress);
+  const tip = length * (reducedMotion ? .82 : .23 + .69 * progress);
   const size = Math.min(10, halfWidth * .55, length * .15);
   ctx.beginPath();
   ctx.moveTo(tip - size, -size * .66);
@@ -167,6 +167,12 @@ function drawWarning(
 
   ctx.clip('evenodd');
   if (!reducedMotion) drawSweep(ctx, shape, color, progress);
+  const arc = shape.kind === 'arc' ? shape.halfAngle : Math.PI;
+  ctx.beginPath();
+  ctx.arc(0,0,Math.max(1,shape.radius-3),-arc,-arc+arc*2*progress);
+  ctx.strokeStyle = '#ffe7af';
+  ctx.lineWidth=1.85;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -186,8 +192,8 @@ function drawImpact(ctx: CanvasRenderingContext2D, impact: NonNullable<EnemyEnti
   traceShape(ctx, shape);
   ctx.fillStyle = tint(color, .26 * opacity);
   ctx.fill('evenodd');
-  ctx.strokeStyle = tint(color, .63 * opacity);
-  ctx.lineWidth = 1.15;
+  ctx.strokeStyle = tint(color, .85 * opacity);
+  ctx.lineWidth = 1 + (1-opacity)*5;
   ctx.stroke();
   ctx.restore();
 }
@@ -274,6 +280,9 @@ export function renderEnemyProjectiles(
     ctx.stroke();
     ctx.fillStyle = '#f9ce8f';
     ctx.fillRect(-1.8, -14, 2.3, 13);
+    ctx.fillStyle='#6d4342';
+    ctx.fillRect(-5,-10,10,2);
+    ctx.fillStyle='#ffeca6';ctx.fillRect(-3,-10,3,1.15);
     ctx.restore();
   }
 }

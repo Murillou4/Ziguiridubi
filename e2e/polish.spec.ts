@@ -39,10 +39,13 @@ test('vai da primeira coleta até a abertura do endgame', async ({ page, isMobil
   async function harvest(type: 'tree' | 'rock') {
     const target = await page.evaluate(type => {
       const nodes = window.gameApp.services.worldSystem.nodes;
-      const available = nodes.filter(node => node.type === type && node.islandId === 'hub' && !node.depleted);
-      const clearance = (node: typeof available[number]) => Math.min(...available
+      // A swing can hit both the rock and a nearby tree. Extra wood from that tree can
+      // complete the sawmill on the first deposit, skipping the partial construction pose.
+      const standing = nodes.filter(node => node.islandId === 'hub' && !node.depleted);
+      const available = standing.filter(node => node.type === type);
+      const clearance = (node: typeof available[number]) => Math.min(...standing
         .filter(neighbor => neighbor !== node)
-        .map(neighbor => Math.hypot(node.x - neighbor.x, node.y - neighbor.y)));
+        .map(neighbor => Math.hypot(node.x - 17 - neighbor.x, node.y - neighbor.y) - neighbor.radius));
       const node = available.sort((first, second) => clearance(second) - clearance(first))[0];
       return { id: node.id, x: node.x, y: node.y, hits: node.maxHp };
     }, type);

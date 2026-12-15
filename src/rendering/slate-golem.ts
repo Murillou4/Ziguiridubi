@@ -1,6 +1,6 @@
 import { GOLEM_FRAGMENT_SECONDS, GOLEM_REBUILD_SECONDS } from '../config/combat.ts';
 import type { EnemyEntity } from '../gameplay/CombatSystem.ts';
-import { paint } from './illustration.ts';
+import { paint, glint } from './illustration.ts';
 
 interface GolemRebuild {
   progress: number;
@@ -22,7 +22,7 @@ export function drawSlateGolem(
     if (rebuild && !rebuild.reducedMotion) {
       const offset = rebuild.offsets[index];
       const travel = 1 - progress * progress * (3 - 2 * progress);
-      ctx.translate((offset.x - x) * travel, (offset.y - y) * travel - 10 * Math.sin(progress * Math.PI));
+      ctx.translate((offset.x - x) * travel, (offset.y - y) * travel - (12+index*2)*Math.sin(progress * Math.PI) ** 2);
       ctx.rotate((index % 2 ? 1 : -1) * travel * .35);
       ctx.globalAlpha *= Math.min(1, progress * 6);
     }
@@ -51,7 +51,7 @@ export function drawSlateGolem(
     ctx.restore();
   }
 
-  ctx.translate(step * .65, Math.abs(step) * .8 + windup * 1.5);
+  ctx.translate(step*.85, (moving ? Math.abs(step)*1.23 : Math.sin(time*2)*.45) + windup**2*2.35);
   ctx.rotate(.027 * step - windup * .09);
   // Far arm, split torso, then the foreground shoulder and fist.
   if (beginPiece(2, 9, -8)) {
@@ -70,6 +70,8 @@ export function drawSlateGolem(
   }
 
   if (beginPiece(3, 7, -20)) {
+    glint(ctx,3,-9,1.8+.55*Math.sin(time*3)+windup*2);
+    ctx.translate(.5*Math.sin(time*2),-.6*Math.cos(time*2)-windup);
     // Hooded brow with a warm slit visible under the overhanging slate.
     slab('M-2 -17 L-1 -23 L5 -26 L12 -24 L15 -19 L12 -14 L7 -12 L2 -14Z', shade);
     slab('M0 -21 L5 -25 L12 -23 L15 -20 L8 -20 L3 -18 L-1 -18Z', facet);
@@ -82,7 +84,7 @@ export function drawSlateGolem(
   if (beginPiece(2, -9, -8)) {
     ctx.save();
     ctx.translate(-9,-13);
-    ctx.rotate(-step * .12 + windup * .95);
+    ctx.rotate(-step*.18+windup*windup*1.12);
     slab('M-6 -2 L1 -5 L5 0 L3 6 L-1 8 L-6 4Z', shade);
     slab('M-7 5 L-2 3 L3 6 L3 12 L0 16 L-6 17 L-10 13 L-10 9Z', rock);
     slab('M-9 9 L-6 6 L-2 5 L1 7 L-4 9 L-8 12Z', facet, false);
@@ -219,6 +221,11 @@ export function drawGolemRubble(ctx: CanvasRenderingContext2D, enemy: EnemyEntit
     const { x, y, urgency } = offsets[index];
     ctx.save();
     ctx.translate(x, y);
+    if (!reducedMotion) {
+      const u = Math.min(1, tremorTime / .34);
+      ctx.translate(0,-(6+index*3) * Math.sin(u*Math.PI));
+      ctx.rotate((1-u) * (index%2 ? 1 : -1));
+    }
     ctx.globalAlpha *= 1 - transition * 6;
     drawFragment(ctx, index, urgency, reducedMotion);
     ctx.restore();

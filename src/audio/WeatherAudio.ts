@@ -1,3 +1,4 @@
+import { prepareAmbientLoop } from './ambient-loop.ts';
 import type { WeatherSnapshot } from '../core/RainCycle.ts';
 
 interface RainLoop {
@@ -9,6 +10,7 @@ interface RainLoop {
 
 export class WeatherAudio {
   private rainBuffer?: AudioBuffer;
+  private rainLoopStart = 0;
   private thunderBuffer?: AudioBuffer;
   private rain?: RainLoop;
 
@@ -20,7 +22,10 @@ export class WeatherAudio {
         return response.arrayBuffer();
       })
       .then(data => ctx.decodeAudioData(data))
-      .then(buffer => { this.rainBuffer = buffer; })
+      .then(buffer => {
+        this.rainLoopStart = prepareAmbientLoop(buffer);
+        this.rainBuffer = buffer;
+      })
       .catch(error => console.warn('Falha ao carregar a gravação de chuva.', error));
   }
 
@@ -39,7 +44,7 @@ export class WeatherAudio {
         this.rain = undefined;
       } else if (Math.abs(intensity - this.rain.intensity) > 0.012) {
         gain.gain.setTargetAtTime(0.35 * Math.pow(intensity, 0.78), now, 0.32);
-        this.rain.filter.frequency.setTargetAtTime(4000 + 6500 * intensity, now, 0.5);
+        this.rain.filter.frequency.setTargetAtTime(2900 + 7550 * Math.sqrt(intensity), now, 0.62);
         this.rain.intensity = intensity;
       }
     }
@@ -55,6 +60,7 @@ export class WeatherAudio {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
+    source.loopStart = this.rainLoopStart;
     const gain = ctx.createGain();
     gain.gain.value = 0;
     source.connect(filter).connect(gain).connect(destination);
@@ -63,7 +69,7 @@ export class WeatherAudio {
       filter.disconnect();
       gain.disconnect();
     };
-    source.start(0, Math.random() * buffer.duration);
+    source.start(0, source.loopStart + Math.random() * (buffer.duration - source.loopStart));
     return { source, filter, gain, intensity: 0 };
   }
 
@@ -77,12 +83,15 @@ export class WeatherAudio {
     const now = ctx.currentTime;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(310, now);
+    filter.frequency.setValueAtTime(380 + strength * 300, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + .38);
     filter.frequency.exponentialRampToValueAtTime(90, now + 2.6);
     filter.Q.value = 0.8;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.34 * strength, now + 0.25);
+    gain.gain.linearRampToValueAtTime(.26 * strength, now + .045);
+    gain.gain.linearRampToValueAtTime(.15 * strength, now + .13);
+    gain.gain.linearRampToValueAtTime(.34 * strength, now + .29);
     gain.gain.linearRampToValueAtTime(0.14 * strength, now + 0.8);
     gain.gain.linearRampToValueAtTime(0.22 * strength, now + 1.16);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 3.7);
@@ -94,6 +103,6 @@ export class WeatherAudio {
       filter.disconnect();
       gain.disconnect();
     };
-    source.start(now);
+    source.start(now, Math.random() * .2);
   }
 }

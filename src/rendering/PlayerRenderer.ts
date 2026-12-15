@@ -1,3 +1,4 @@
+import { DASH_DURATION } from '../domain/PlayerState.ts';
 import { PLAYER_HURT_DURATION } from '../config/combat.ts';
 import { drawPlayer, type PlayerPose } from './player-sprite.ts';
 import { DerivedStats, GameState, PlayerState } from '../domain/types.ts';
@@ -25,14 +26,35 @@ export class PlayerRenderer {
     ctx.save();
     ctx.translate(player.x, player.y);
 
+    const dashing = player.dashTimer > 0;
+    const heading = dashing ? Math.atan2(player.dashDirY, player.dashDirX) : player.facing;
+    const dashProgress = 1 - Math.min(1, player.dashTimer / DASH_DURATION);
+    if (dashing && !reducedMotion) {
+      ctx.save();
+      ctx.translate(0, -5);
+      ctx.rotate(heading);
+      ctx.globalAlpha *= .8 * Math.sin(dashProgress * Math.PI);
+      ctx.fillStyle = '#ffe5a9';
+      for (let i = 0; i < 3; i++) {
+        const y = (i - 1) * 7;
+        ctx.beginPath();
+        ctx.moveTo(-8, y - 1);
+        ctx.lineTo(-26 - 16 * dashProgress - 8 * (i % 2), y + 1);
+        ctx.lineTo(-12, y + .65);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // Um traço curto acompanha a ferramenta durante o golpe.
-    if (player.swingTimer > 0) {
+    if (player.swingTimer > 0 && !reducedMotion) {
       const progress = 1 - player.swingTimer / player.swingDuration;
-      const tipAngle = player.swingAngleStart + (player.swingAngleEnd - player.swingAngleStart) * progress;
+      const cut = Math.max(0, Math.min(1,(progress-.28)/.24));
+      const tipAngle = player.swingAngleStart + (player.swingAngleEnd - player.swingAngleStart) * cut*cut*(3-2*cut);
       const tailAngle = Math.max(player.swingAngleStart, tipAngle - .85);
       const radius = Math.min(33, stats.reachRadius * .72);
       ctx.save();
-      ctx.globalAlpha *= Math.sin(progress * Math.PI) * .82;
+      ctx.globalAlpha *= Math.sin(cut * Math.PI) * .73;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.arc(0, -9, radius, tailAngle, tipAngle);
@@ -55,13 +77,12 @@ export class PlayerRenderer {
     this.packOpen += (targetOpen - this.packOpen) * blend;
     this.lastRenderTime = worldTime;
 
-    const horizontal = Math.cos(player.facing);
-    const vertical = Math.sin(player.facing);
+    const horizontal = Math.cos(heading);
+    const vertical = Math.sin(heading);
     const facing = Math.abs(horizontal) > Math.abs(vertical)
       ? horizontal > 0 ? 'right' : 'left'
       : vertical > 0 ? 'down' : 'up';
     const speed = Math.hypot(player.vx, player.vy);
-    const dashing = player.dashTimer > 0;
     const strength = player.hurt ? Math.max(0, player.hurt.remaining / PLAYER_HURT_DURATION) ** 1.5 : 0;
     if (strength > 0 && player.hurt) {
       if (!reducedMotion) {
@@ -74,8 +95,9 @@ export class PlayerRenderer {
     }
     const pose: PlayerPose = {
       facing,
-      time: worldTime,
+      time: reducedMotion ? .5 : worldTime,
       moving: speed > 1 || dashing,
+      dashProgress: reducedMotion ? undefined : dashProgress,
       stride: {
         distance: player.walkDistance,
         speed,

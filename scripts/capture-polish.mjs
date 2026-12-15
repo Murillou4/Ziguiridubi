@@ -52,7 +52,10 @@ try {
       camera.zoom = zoom;
       app.render();
     }, { x, y, zoom, hour });
-    await scene(0, -28, options.viewport.width < 400 ? .89 : 1.22, 12);
+    // Match the follow camera on small screens so the hint clears the explorer.
+    const compact = options.viewport.width < 400;
+    const playerY = await page.evaluate(() => window.gameApp.player.y);
+    await scene(0, compact ? playerY : -28, compact ? 1 : 1.22, 12);
     await snap('02-primeiro-passo');
 
     const open = id => page.evaluate(id => {
@@ -89,7 +92,16 @@ try {
         lumberDrone: 3, minerDrone: 3, ironDrone: 3, crystalDrone: 3
       });
       for (const resource of Object.keys(app.state.storage)) app.state.storage[resource] = 123456;
-      app.services.droneSystem.syncDrones(app.state);
+      // Let the fleet leave its spawn points before freezing the shots.
+      app.state.droneFleet.technology = 3;
+      for (const category of Object.values(app.state.droneFleet.categories)) category.mode = 'distributed';
+      const { droneSystem, worldSystem } = app.services;
+      droneSystem.syncDrones(app.state);
+      droneSystem.drones.forEach((drone, i) => { drone.bobPhase = i * 2.4; });
+      const stats = app.getStats();
+      for (let frame = 0; frame < 75; frame++) {
+        droneSystem.update(app.state, stats, worldSystem.nodes, worldSystem.islands, 1 / 60);
+      }
       app.services.ui.refreshAll(() => app.state, () => app.player, () => app.getStats());
       app.render();
       app.clock.worldTime += 1;
@@ -99,10 +111,10 @@ try {
       await scene(x, y + 20, options.viewport.width < 400 ? .28 : .63, 12);
       await snap(`ilha-${name}`);
     }
-    await scene(0, -28, options.viewport.width < 400 ? .89 : 1.22, 23);
+    await scene(0, compact ? playerY : -28, compact ? 1 : 1.22, 23);
     await snap('09-praca-a-noite');
     for (const [hour, label] of [[6.1, 'amanhecer'], [18.2, 'entardecer']]) {
-      await scene(0, -28, options.viewport.width < 400 ? .89 : 1.22, hour);
+      await scene(0, compact ? playerY : -28, compact ? 1 : 1.22, hour);
       await snap(`09-praca-${label}`);
     }
     await open('modalProjects');

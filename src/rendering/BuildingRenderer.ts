@@ -4,7 +4,7 @@ import { getAirshipFlightPose } from './airship-flight.ts';
 import { GameState } from '../domain/types.ts';
 import { AIRSHIP_DOCK_POSITION, BlueprintConfig, BridgeLayout, isBlueprintUnlocked, resolveBridgeLayout } from '../config/buildings.ts';
 import { roundRect } from './WorldRenderer.ts';
-import { drawMerchantStall, drawWarehouse, PropState } from './world-props.ts';
+import { drawMerchantStall, drawWarehouse, drawShopDetails, PropState } from './world-props.ts';
 import { drawConstructionSite } from './world-construction.ts';
 import { PLAZA_BUILDING_BASE_OFFSET } from '../gameplay/world-collision.ts';
 import { intersectsView } from './view-bounds.ts';
@@ -44,6 +44,7 @@ function bridgeGust(time: number, seed: number): number {
 
 interface BridgeGuideOptions {
   worldTime: number;
+  reducedMotion?: boolean;
   nearbyBlueprintId?: string;
   trackedBlueprintId?: string | null;
 }
@@ -90,7 +91,7 @@ export class BuildingRenderer {
       this.transitions.clear();
     }
 
-    const progress = this.getVisualProgress(bp.id, targetProgress, options.worldTime);
+    const progress = options.reducedMotion ? targetProgress : this.getVisualProgress(bp.id, targetProgress, options.worldTime);
     const built = state.builds[bp.id]?.built;
     if (!built && (!showGuides || !isBlueprintUnlocked(bp, state))) return;
     // Inclui placas, sombras, cabos e o dirigível atracado acima da obra.
@@ -101,9 +102,10 @@ export class BuildingRenderer {
       return;
     }
 
-    drawConstructionSite(ctx, bp, progress, { time: options.worldTime, built });
+    const time = options.reducedMotion ? 0 : options.worldTime;
+    drawConstructionSite(ctx, bp, progress, { time, built });
     if (built && bp.id === 'airshipDock' && progress > .86 && (!state.airship.activeRouteId || state.airship.completed)) {
-      this.drawAirship(ctx, options.worldTime, (progress - .86) / (1 - .86));
+      this.drawAirship(ctx, time, (progress - .86) / (1 - .86));
     }
     const machine = state.machines[bp.id];
     if (built && showGuides && machine && machine.progress > 0) {
@@ -135,10 +137,12 @@ export class BuildingRenderer {
 
   renderMerchantStall(ctx: CanvasRenderingContext2D, x: number, y: number, state: PropState): void {
     this.drawProp(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state, 'merchant', drawMerchantStall);
+    drawShopDetails(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state.time ?? 0, true);
   }
 
   renderWorkbenchAndWarehouse(ctx: CanvasRenderingContext2D, x: number, y: number, state: PropState): void {
     this.drawProp(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state, 'warehouse', drawWarehouse);
+    drawShopDetails(ctx, x, y + PLAZA_BUILDING_BASE_OFFSET, state.time ?? 0, false);
   }
 
   private drawProp(
@@ -208,13 +212,13 @@ export class BuildingRenderer {
     // As guias de obra cedem lugar às cordas presas às margens.
     const guideOpacity = showGuides ? clamp((1 - progress) / .16, 0, 1) : 0;
     if (guideOpacity === 0) {
-      this.drawBridgeSpan(ctx, bp, layout, progress, finish, options.worldTime);
+      this.drawBridgeSpan(ctx, bp, layout, progress, finish, options.reducedMotion ? 0 : options.worldTime);
       return;
     }
     const isNear = options.nearbyBlueprintId === bp.id;
     const isTracked = options.trackedBlueprintId === bp.id;
     const emphasized = isNear || isTracked;
-    const t = options.worldTime;
+    const t = options.reducedMotion ? 0 : options.worldTime;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -465,7 +469,7 @@ export class BuildingRenderer {
     // A mesma deformação move as tábuas e as cordas. Ela zera nos dois apoios.
     const point = (u: number, across: number) => {
       const envelope = Math.sin(Math.PI * u) ** 2 * finish;
-      const sway = (Math.sin(phase - u * 2.2) * amplitude + gust * 1.8) * envelope;
+      const sway = (Math.sin(phase - u * 2.2) * amplitude + gust * 1.8 + .62*Math.cos(phase*1.7-u*5)) * envelope;
       return isHorizontal
         ? { x: bp.x + span * u, y: bp.y + across + sway + 3 * envelope }
         : { x: bp.x + across + sway, y: bp.y + span * u + (2 + sway * .25) * envelope };
@@ -531,7 +535,7 @@ export class BuildingRenderer {
       const w = isHorizontal ? plankSize : width;
       const h = isHorizontal ? width : plankSize;
       const x = center.x - w / 2;
-      const y = center.y - h / 2 - 5 * (1 - amount);
+      const y = center.y - h / 2 - 8 * (1 - amount)**2;
 
       ctx.globalAlpha = opacity * amount;
       ctx.fillStyle = WOOD.dark;
@@ -546,6 +550,24 @@ export class BuildingRenderer {
       } else {
         ctx.fillRect(x + 4, y + 2, w - 8, 1);
       }
+      ctx.save();
+      ctx.translate(center.x, center.y);
+      if (isHorizontal) ctx.rotate(Math.PI/2);
+      const grain = Math.sin(index*12 + seed) * 2;
+      ctx.beginPath();
+      ctx.moveTo(-width * .36, grain - 2);
+      ctx.quadraticCurveTo(-width * .23, grain - 4, -width * .12, grain - 1);
+      ctx.moveTo(width * .34, grain + 2);
+      ctx.lineTo(width * .14, grain + 1);
+      ctx.strokeStyle = '#623e2a91';
+      ctx.lineWidth = .86;
+      ctx.stroke();
+      if (index % 3 === 1) {
+        ctx.beginPath();
+        ctx.ellipse(width * .22, grain - 2, 3.2, 1.12, .08, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
       ctx.fillStyle = WOOD.outline;
       ctx.fillRect(x + (isHorizontal ? w / 2 : 6), y + (isHorizontal ? 6 : h / 2), 2, 2);
       ctx.fillRect(x + (isHorizontal ? w / 2 : w - 8), y + (isHorizontal ? h - 8 : h / 2), 2, 2);
@@ -580,6 +602,7 @@ export class BuildingRenderer {
       AIRSHIP_DOCK_POSITION.x + offsetX,
       AIRSHIP_DOCK_POSITION.y - 28 + offsetY + Math.sin(worldTime * 2.5) * 4
     );
+    ctx.rotate(.027*Math.sin(worldTime*1.6) - .082*Math.sin(offsetX/360*Math.PI));
     ctx.scale(scale, scale);
 
     paintAirship(ctx, worldTime);

@@ -18,21 +18,6 @@ import {
 
 const TAU = Math.PI * 2;
 const EMPTY_RESOURCES: readonly ResourceNode[] = [];
-const PLAZA_EDGE = [[-184, 12], [-173, -51], [-126, -93], [-49, -110], [49, -102],
-  [126, -83], [172, -43], [183, 9], [165, 54], [103, 90], [22, 109], [-64, 101], [-145, 67]];
-
-function createPlazaPath(scale: number, offset: number): Path2D {
-  const path = new Path2D();
-  const last = PLAZA_EDGE[PLAZA_EDGE.length - 1];
-  path.moveTo((last[0] + PLAZA_EDGE[0][0]) * scale / 2, (last[1] + PLAZA_EDGE[0][1]) * scale / 2 + offset);
-  PLAZA_EDGE.forEach(([x, y], index) => {
-    const [nextX, nextY] = PLAZA_EDGE[(index + 1) % PLAZA_EDGE.length];
-    path.quadraticCurveTo(x * scale, y * scale + offset, (x + nextX) * scale / 2, (y + nextY) * scale / 2 + offset);
-  });
-  path.closePath();
-  return path;
-}
-
 function fractional(value: number): number {
   return value - Math.floor(value);
 }
@@ -141,11 +126,10 @@ export function roundRect(
 
 export class WorldRenderer {
   private readonly cloudPaths = new WeakMap<readonly CloudPuff[], readonly Path2D[]>();
-  private plazaPaths?: readonly Path2D[];
   private lastIslandScale = 0;
   private stars?: { width: number; height: number; layers: Path2D[] };
 
-  renderSky(ctx: CanvasRenderingContext2D, w: number, h: number, sky?: SkyPalette): void {
+  renderSky(ctx: CanvasRenderingContext2D, w: number, h: number, sky?: SkyPalette, time = 0): void {
     const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
     bgGrad.addColorStop(0, sky?.top ?? '#193547');
     bgGrad.addColorStop(0.5, sky?.mid ?? '#234a60');
@@ -163,6 +147,19 @@ export class WorldRenderer {
       ctx.fillStyle = glow;
       ctx.fillRect(0, h * 0.45, w, h * 0.55);
     }
+    // Haze well below the playable layer, visible through gaps in the archipelago.
+    ctx.globalAlpha = .12 * (1 - sky.starAlpha * .65);
+    ctx.fillStyle = '#c9eae2';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-1, h);
+      for (let j = -1; j <= 15; j++) {
+        const y = h * (.21 + i * .27 + Math.sin(j * 1.2 + i * 8 + time * .038) * .063);
+        ctx.quadraticCurveTo((j - .48) * w / 14, y - h * .055, j * w / 14, y);
+      }
+      ctx.lineTo(w, h);
+      ctx.fill();
+    }
     if (sky.starAlpha > 0) {
       if (this.stars?.width !== w || this.stars.height !== h) {
         const layers = Array.from({ length: 5 }, () => new Path2D());
@@ -174,7 +171,7 @@ export class WorldRenderer {
       }
       ctx.fillStyle = '#fff4de';
       for (const [index, layer] of this.stars.layers.entries()) {
-        ctx.globalAlpha = sky.starAlpha * (0.35 + index * 0.12);
+        ctx.globalAlpha = sky.starAlpha * (.53 + index * .075 + .16 * Math.sin(time * 1.4 + index * 4));
         ctx.fill(layer);
       }
     }
@@ -208,6 +205,7 @@ export class WorldRenderer {
       ctx.fillStyle = '#ffc47b30';
       ctx.fill();
       ctx.lineWidth = 2;
+      ctx.lineDashOffset = warning.remaining * 16;
       ctx.setLineDash([6, 4]);
       ctx.strokeStyle = '#ffd08c';
       ctx.stroke();
@@ -218,6 +216,7 @@ export class WorldRenderer {
       ctx.fillText(`${Math.ceil(warning.remaining)} s`, warning.x, warning.y + 6);
     }
     if (discharge) {
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(discharge.x + 24, discharge.y - 290);
       ctx.lineTo(discharge.x - 26, discharge.y - 177);
@@ -226,7 +225,12 @@ export class WorldRenderer {
       ctx.lineTo(discharge.x, discharge.y);
       ctx.strokeStyle = discharge.redirected ? '#b4e7ef' : '#fff4b2';
       ctx.lineWidth = 3;
-      ctx.globalAlpha = Math.min(1, discharge.remaining * 4);
+      const fade = Math.min(1, discharge.remaining * 4);
+      ctx.globalAlpha = fade * .2;
+      ctx.lineWidth = 12;
+      ctx.stroke();
+      ctx.lineWidth = 1.5 + fade * 2;
+      ctx.globalAlpha = fade;
       ctx.stroke();
     }
     ctx.restore();
@@ -261,6 +265,13 @@ export class WorldRenderer {
         const radius = 1 + age * 6;
         ctx.beginPath();
         ctx.ellipse(x, y, radius, radius * 0.42, 0, 0, TAU);
+        if (age < .63) {
+          const height = 4 * Math.sin(age * 5);
+          ctx.moveTo(x - radius, y - height);
+          ctx.lineTo(x - radius - 1, y - height - 1);
+          ctx.moveTo(x + radius, y - height * .65);
+          ctx.lineTo(x + radius + 1, y - height * .65 - 1);
+        }
         ctx.stroke();
       }
     }
@@ -293,6 +304,7 @@ export class WorldRenderer {
       const density = dropCount * (0.24 + 0.76 * rain) * (layer === 0 ? 0.72 : 0.28);
       const speed = layer === 0 ? 380 : 620;
       const length = (layer === 0 ? 8 : 14) + 9 * rain;
+      const slant = .16 + (reducedMotion ? 0 : Math.sin(time * .83) * .039);
       ctx.globalAlpha = rain * (layer === 0 ? 0.33 : 0.49);
       ctx.lineWidth = layer === 0 ? 0.75 : 1.1;
       ctx.beginPath();
@@ -300,9 +312,9 @@ export class WorldRenderer {
         const seed = i + layer * 191;
         const travel = time * (speed + (i % 7) * 19) / (h + 48) + seed * 0.754877;
         const y = fractional(travel) * (h + 48) - 24;
-        const x = fractional(seed * 0.618034 + Math.floor(travel) * 0.337 - y * 0.16 / (w + 48)) * (w + 48) - 24;
+        const x = fractional(seed * 0.618034 + Math.floor(travel) * 0.337 - y * slant / (w + 48)) * (w + 48) - 24;
         ctx.moveTo(x, y);
-        ctx.lineTo(x - length * 0.16, y + length);
+        ctx.lineTo(x - length * slant, y + length);
       }
       ctx.stroke();
     }
@@ -351,7 +363,8 @@ export class WorldRenderer {
 
       ctx.save();
       ctx.translate(c.x, c.y + bobY);
-      ctx.scale(c.scale, c.scale);
+      const swell = .023 * Math.sin(worldTime * .53 + c.x * .001 + (c.bobPhase ?? 0));
+      ctx.scale(c.scale * (1 + swell), c.scale * (1 - swell));
 
       // 1. Halo atmosférico externo suave
       ctx.globalAlpha = baseAlpha * effAlpha * 0.28;
@@ -409,33 +422,6 @@ export class WorldRenderer {
       ctx.fill(getIslandSurfacePath(isl));
 
       drawIslandGround(ctx, isl, worldTime, view, focus, lighting, nodes, rasterScale);
-
-      if (isl.id === 'hub') {
-        // Praça de terra batida, com borda irregular e pedras discretas.
-        const plaza = this.plazaPaths ??= [createPlazaPath(1.08, 6), createPlazaPath(1.015, 4), createPlazaPath(.99, 0)];
-        ctx.fillStyle = '#668b59';
-        ctx.fill(plaza[0]);
-        ctx.fillStyle = '#9e906b';
-        ctx.fill(plaza[1]);
-        ctx.fillStyle = '#b8a880';
-        ctx.fill(plaza[2]);
-
-        // Lajes e pequenas marcas criam textura sem obstruir a circulação.
-        const stones = [[-145, -34, 15, 8], [-121, 43, 18, 9], [-70, 69, 14, 7],
-          [-22, 79, 19, 9], [35, 74, 15, 7], [93, 60, 20, 9],
-          [139, 23, 14, 8], [129, -65, 16, 8], [55, -83, 17, 7],
-          [-26, -81, 14, 7], [-105, -67, 17, 8]];
-        for (const [sx, sy, rx, ry] of stones) {
-          ctx.fillStyle = 'rgba(101, 91, 67, 0.19)';
-          ctx.beginPath(); ctx.ellipse(sx + 1, sy + 2, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = 'rgba(237, 220, 175, 0.52)';
-          ctx.beginPath(); ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.fillStyle = 'rgba(102, 83, 54, 0.25)';
-        for (const [dx, dy] of [[-153, 4], [-80, -91], [8, 97], [75, -65], [150, 53], [-57, 45], [45, 39]]) {
-          ctx.beginPath(); ctx.arc(dx, dy, 2, 0, Math.PI * 2); ctx.fill();
-        }
-      }
 
       if (lighting) drawIslandLanternGlow(ctx, isl, lighting.lanternGlow, view);
       drawIslandGroundFauna(ctx, isl, unlocked, worldTime, view);

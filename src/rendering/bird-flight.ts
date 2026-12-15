@@ -24,10 +24,11 @@ export function flightPose(kind: BirdKind, time: number, phase: number, motion?:
   const blend = effort * effort * (3 - 2 * effort);
   const beat = motion?.beat ?? time * rate * 2 * Math.PI + phase + .32 * Math.sin(time * 2.4 + phase);
   // A quicker power stroke, then a slower recovery with the outer feathers drawn in.
-  const angle = beat + .23 * Math.sin(beat);
+  const angle = beat + .29 * Math.sin(beat);
+  const featherLag = kind === 'gull' || kind === 'owl' ? .68 : .93;
   return {
     arm: Math.sin(angle) * blend,
-    hand: Math.sin(angle - .85) * blend,
+    hand: Math.sin(angle - featherLag) * blend + .065 * Math.sin(time * 3.6 + phase) * (1-blend),
     fold: (.5 + .5 * Math.cos(angle - .45)) * blend,
     bank: motion?.bank ?? 0,
     lift: .85 * Math.cos(angle) * blend
@@ -70,5 +71,23 @@ export function drawFlightWing(ctx: CanvasRenderingContext2D, kind: BirdKind, po
   ctx.lineTo(tipX + (wristX-tipX)*.64, tipY + (wristY-tipY)*.64 + .6);
   ctx.lineTo(tipX + (wristX-tipX)*.46, tipY + (wristY-tipY)*.46 + width*.36);
   ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0,1);
+  ctx.quadraticCurveTo(wristX*.7, wristY - width*.22,wristX,wristY+.55);
+  ctx.quadraticCurveTo(wristX*.73,wristY+width,wristX*.4,wristY*.38+width*.6);
+  ctx.fillStyle = far ? '#31244140' : '#fff6d846';
+  ctx.fill();
+  if (!far) {
+    ctx.lineWidth = .64;
+    ctx.strokeStyle = '#2b334970';
+    ctx.beginPath();
+    for (let i=1;i<=3;i++) {
+      const t = i/5;
+      const x = tipX + (wristX-tipX)*t, y = tipY + (wristY-tipY)*t;
+      ctx.moveTo(x,y+width*.46*t);
+      ctx.lineTo(x+(wristX-x)*.48, y+(wristY-y)*.48+width*.5);
+    }
+    ctx.stroke();
+  }
   ctx.restore();
 }

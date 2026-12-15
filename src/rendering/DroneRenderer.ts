@@ -1,3 +1,4 @@
+import { paint, line, oval } from './illustration.ts';
 import type { DroneEntity, DroneKind } from '../domain/types.ts';
 import { WAREHOUSE_POSITION } from '../config/buildings.ts';
 import { drawResourceIcon } from './world-drops.ts';
@@ -47,7 +48,7 @@ function drawSteam(ctx: Ctx, time: number): void {
     const age = (time * .93 + i / 3) % 1;
     ctx.globalAlpha = (1 - age) * .35 * Math.min(1, age * 8);
     ctx.beginPath();
-    ctx.ellipse(-13 - age * 10, -16 - age * 9, 1.4 + age * 3, 1.3 + age * 2, -.24, 0, Math.PI * 2);
+    ctx.ellipse(-13 - age * 11, -16 - age * 12 + Math.sin(5*age+i)*1.5, 1.4 + age * 3, 1.3 + age * 2, -.24, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -65,6 +66,10 @@ function drawRotor(ctx: Ctx, phase: number): void {
   ctx.stroke();
 
   for (const side of [-1, 1]) {
+    ctx.beginPath();
+    const angle = phase + (side < 0 ? Math.PI : 0);
+    ctx.ellipse(0,0,20,4.8,0,angle-.74,angle);
+    ctx.strokeStyle = '#ffe6a793';ctx.lineWidth = 1.17;ctx.stroke();
     const dx = Math.cos(phase) * 21 * side;
     const dy = Math.sin(phase) * 4.65 * side;
     ctx.beginPath();
@@ -82,7 +87,7 @@ function drawRotor(ctx: Ctx, phase: number): void {
 
 function drawToolArm(ctx: Ctx, kind: DroneKind, working: boolean, workTimer: number): void {
   const stroke = working ? Math.sin(Math.PI * (1 - Math.min(1, Math.max(0, workTimer) / .34))) : 0;
-  const jointX = 13 + stroke * 4;
+  const jointX = 13 + stroke * 4 - 1.3*Math.sin(stroke*Math.PI);
   const jointY = 7 + stroke * 2;
   const tipX = 18 + stroke * 7;
   const tipY = 5 + stroke * 7;
@@ -115,6 +120,11 @@ function drawToolArm(ctx: Ctx, kind: DroneKind, working: boolean, workTimer: num
     ctx.lineTo(1.6, 3.45);
     ctx.lineTo(.35, 1.8);
     ctx.lineTo(-1.8, 2);
+  } else if (kind === 'crystal') {
+    ctx.moveTo(-1,-1); ctx.lineTo(4,-4); ctx.lineTo(9,-3);ctx.lineTo(5,-1);
+    ctx.lineTo(4,2);ctx.lineTo(8,4);ctx.lineTo(3,4);ctx.lineTo(-1,2);
+  } else if (kind === 'iron') {
+    ctx.moveTo(-2,-3);ctx.lineTo(4,-4);ctx.lineTo(11,0);ctx.lineTo(3,4);ctx.lineTo(-2,3);
   } else {
     // Ponteiro curvo da mini-picareta.
     ctx.moveTo(-2, -.6);
@@ -127,6 +137,7 @@ function drawToolArm(ctx: Ctx, kind: DroneKind, working: boolean, workTimer: num
   ctx.closePath();
   const toolMetal = kind === 'iron' ? '#bfa58d' : kind === 'crystal' ? '#cabee0' : STEEL;
   finish(ctx, toolMetal);
+  if(kind==='iron') line(ctx,'M2 -3L0 3M5 -2L4 2M8 -1L7 1','#815249',1.14);
   ctx.restore();
 }
 
@@ -216,9 +227,13 @@ function drawBody(ctx: Ctx, kind: DroneKind): void {
   ctx.beginPath();
   ctx.ellipse(5.85, -6.95, 1.75, .95, -.5, 0, Math.PI * 2);
   ctx.fill();
-  panel(ctx, -10.4, -7.2, 7.4, 5.8, 1.4, COPPER);
-  ctx.fillStyle = '#63432d';
-  for (let i = 0; i < 3; i++) ctx.fillRect(-9.2 + i * 1.75, -6, .75, 3.45);
+  panel(ctx,-11.5,-8.4,9,7.7,1.4,enamel.dark);
+  if (kind === 'lumber') paint(ctx,'M-10 -3Q-11 -8 -4 -7Q-4 -3 -10 -3Z','#d5df98',false);
+  if (kind === 'miner') paint(ctx,'M-11 -4L-8 -7 -5 -6 -4 -3 -9 -2Z','#ced9cc',false);
+  if (kind === 'iron') paint(ctx,'M-11 -3L-9 -7H-5L-4 -3Z','#ffbf80',false);
+  if (kind === 'crystal') paint(ctx,'M-7 -8L-4 -5 -7 -1 -10 -5Z','#f5cbf9',false);
+  oval(ctx,8.5,-5.2,1.65,1.7,'#9cd6c8');
+  line(ctx,'M-5 5H3','#f2bd74',1);
   disk(ctx, 15.4, -.1, 2.8, BRASS);
 }
 
@@ -243,7 +258,7 @@ export class DroneRenderer {
   private readonly bodies = new Map<DroneKind, { canvas: HTMLCanvasElement; scale: number }>();
   private lastScale = 0;
 
-  renderDrones(ctx: Ctx, drones: readonly DroneEntity[], worldTime: number, view?: ViewRect, scale = 0): void {
+  renderDrones(ctx: Ctx, drones: readonly DroneEntity[], worldTime: number, view?: ViewRect, scale = 0, reducedMotion = false): void {
     const rasterScale = this.lastScale === scale ? scale : 0;
     this.lastScale = scale;
     for (const drone of drones) {
@@ -253,7 +268,8 @@ export class DroneRenderer {
       const facing = Math.abs(dx) > 3 ? Math.sign(dx) : this.heading.get(drone) ?? 1;
       this.heading.set(drone, facing);
       if (view && !intersectsView(view, drone.x - 60, drone.y - 60, drone.x + 60, drone.y + 60)) continue;
-      const bob = Math.sin(drone.bobPhase) * (working ? 1.4 : 2.8);
+      const phase = reducedMotion ? 0 : drone.bobPhase;
+      const bob = Math.sin(phase) * (working ? 1.1 : 2.3) + Math.sin(phase*2)*.35;
 
       ctx.save();
       ctx.translate(drone.x, drone.y);
@@ -264,10 +280,13 @@ export class DroneRenderer {
 
       ctx.translate(0, bob);
       ctx.scale(facing, 1);
-      ctx.rotate(working ? .06 : Math.sin(drone.bobPhase) * .053 - .04);
-      const time = worldTime + drone.bobPhase * .28;
+      ctx.rotate(working ? .06 + bob*.027 : Math.sin(phase) * .053 + (destination ? .068 : 0));
+      const time = reducedMotion ? 0 : worldTime + phase * .28;
       drawSteam(ctx, time);
+      ctx.save();
+      ctx.rotate(.08*Math.sin(phase-.7));
       drawCargo(ctx, drone);
+      ctx.restore();
       drawToolArm(ctx, drone.kind, working, drone.workTimer);
       if (rasterScale > 0) this.renderBody(ctx, drone.kind, rasterScale);
       else drawBody(ctx, drone.kind);

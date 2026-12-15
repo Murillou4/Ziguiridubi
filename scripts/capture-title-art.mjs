@@ -63,6 +63,20 @@ try {
     ctx.arc(1179, 352, 157, 0, Math.PI * 2);
     ctx.stroke();
 
+    for(let i=0; i<102; i++) {
+      const x = random()*1600, y = random()*447;
+      if(Math.hypot(x-1179,y-352)<210) continue;
+      const r = .4+random()*1.7;
+      ctx.fillStyle=i%3?'#ffeaca85':'#ffebc0ba';
+      ctx.beginPath();ctx.arc(x,y,r*.68,0,Math.PI*2);ctx.fill();
+      if(i%9===0) {
+        ctx.fillRect(x-.5,y-r*3,1,r*6);
+        ctx.fillRect(x-r*2,y-.6,r*4,1);
+      }
+    }
+    // Wisps cross the sun behind the gas bag.
+    fill('M1215 278Q1243 269 1287 268T1398 247Q1422 227 1450 235Q1466 208 1503 220Q1514 210 1531 221L1600 223V233Q1522 229 1490 242T1361 263Z M710 317Q754 312 787 288Q810 266 839 275Q853 250 880 262Q886 252 917 262L955 264Q898 265 850 284Z','#ffde9f60');
+    stroke('M1289 281Q1375 271 1412 260 M1431 254L1507 246 M777 308Q809 300 824 287','#ffe8bca8',1.7);
     // Faixas de nuvens recortadas, em planos sucessivos.
     fill('M0 505C107 501 151 469 266 478S399 503 488 477 661 423 760 447 939 503 1009 475 1147 437 1210 453 1451 458 1600 412V1000H0Z', '#7a99902b');
     fill('M0 607C131 571 197 635 325 606S567 551 663 570 866 631 956 607 1169 557 1297 565 1457 619 1600 580V1000H0Z', '#9eaea039');
@@ -108,6 +122,15 @@ try {
     }
     ctx.restore();
 
+    // Far grove, landing pier and stone trail.
+    for(const x of [963,995,1032,1194,1227,1260]) {
+      drawSmallTree(ctx,x,553+Math.sin(x)*9,{time:1,fruitSeed:x},{scale:.82+random()*.39,shadow:true});
+    }
+    fill('M922 616L997 589 1085 586 1118 595 1135 612 1060 618 986 608Z','#b09a6a');
+    for(let i=0;i<11;i++){
+      ctx.beginPath();ctx.ellipse(959+i*15,604-6*Math.sin(i*.53),6+random()*4,3,0,0,Math.PI*2);
+      ctx.fillStyle=i%3?'#daca9c':'#d3b481';ctx.fill();
+    }
     drawBigTree(ctx, 918, 595, { time: 1, fruitSeed: 4 }, { scale: 1.21, shadow: false });
     drawSmallTree(ctx, 871, 617, { time: 2, fruitSeed: 9 }, { scale: .83, shadow: false });
     drawBigTree(ctx, 1300, 599, { time: 1, fruitSeed: 6 }, { scale: 1.28, shadow: false });
@@ -122,13 +145,31 @@ try {
     stroke('M1240 688Q1239 748 1225 787 M1217 843l-9 55', '#e2e2c483', 3);
     ctx.restore();
 
-    // O dirigível usa a mesma arte do jogo.
-    ctx.save();
-    ctx.translate(1115, 367);
-    ctx.rotate(-.045);
-    ctx.scale(3.33, 3.33);
-    paintAirship(ctx, 2.1);
-    ctx.restore();
+    // The balloon flies on its own layer. Opening the menu never needs a world canvas.
+    const ship = document.createElement('canvas');
+    ship.width = 510;ship.height = 320;
+    const flight = ship.getContext('2d');
+    flight.translate(282,196);
+    flight.rotate(-.045);
+    flight.scale(3.33,3.33);
+    paintAirship(flight,2.1);
+    for(let i=0;i<36;i++) {
+      const x = 801 + random()*625;
+      const y = 644 + 7*Math.sin(x*.037) + random()*10;
+      if(x>1215 && x<1255) continue;
+      const len = 16+random()*66;
+      ctx.lineWidth = 1.2+random()*2;ctx.strokeStyle='#354d3d';
+      ctx.beginPath();ctx.moveTo(x,y-13);
+      ctx.bezierCurveTo(x-7,y+5,x+10,y+len*.42,x-3,y+len);ctx.stroke();
+      ctx.fillStyle=i%2?'#7e995a':'#557750';
+      for(let j=0;j<5;j++) {
+        ctx.beginPath();ctx.ellipse(x+(j%2?4:-3),y+len*j*.2,6,3,j%2?-.75:.74,0,Math.PI*2);ctx.fill();
+      }
+    }
+    for(let i=0;i<23;i++){
+      ctx.fillStyle='#dde4c66e';
+      ctx.beginPath();ctx.ellipse(1200+random()*60-30,754+random()*35,1+random()*2.2,3+random()*2, .2,0,Math.PI*2);ctx.fill();
+    }
 
     stroke('M864 354q9-7 18 1 8-10 18-8m-53 23q6-5 11 0 6-6 13-5m65-37q6-5 14 0 6-7 11-6', '#e8cf9f9c', 2.5);
 
@@ -163,10 +204,10 @@ try {
     mobileCtx.fillStyle = base;
     mobileCtx.fillRect(0, 0, 900, 1420);
 
-    return [scene.toDataURL('image/webp', .9), mobile.toDataURL('image/webp', .89)];
+    return [scene.toDataURL('image/webp', .92), mobile.toDataURL('image/webp', .91),ship.toDataURL('image/webp',.96)];
   });
 
-  for (const [index, filename] of ['title-valley.webp', 'title-valley-mobile.webp'].entries()) {
+  for (const [index, filename] of ['title-valley.webp', 'title-valley-mobile.webp','title-airship.webp'].entries()) {
     const data = covers[index].match(/^data:image\/webp;base64,(.+)$/)?.[1];
     if (!data) throw new Error('O navegador não gerou uma imagem WebP.');
     await writeFile(new URL(`../src/ui/assets/${filename}`, import.meta.url), Buffer.from(data, 'base64'));
