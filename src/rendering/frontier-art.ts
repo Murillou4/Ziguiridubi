@@ -1,3 +1,4 @@
+import { createCacheCanvas } from './canvas-cache.ts';
 import { paint, line, oval, glint } from './illustration.ts';
 
 type Ctx = CanvasRenderingContext2D;
@@ -86,7 +87,7 @@ function drawStem(ctx: Ctx, h: number): void {
 let fiberStem: HTMLCanvasElement | undefined;
 function getFiberStem(): HTMLCanvasElement {
   if (fiberStem) return fiberStem;
-  const canvas = document.createElement('canvas');
+  const canvas = createCacheCanvas(() => { fiberStem = undefined; });
   canvas.width = 40;
   canvas.height = 96;
   const ctx = canvas.getContext('2d')!;

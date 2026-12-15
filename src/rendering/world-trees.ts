@@ -1,3 +1,4 @@
+import { createCacheCanvas } from './canvas-cache.ts';
 import { paint, oval } from './illustration.ts';
 /**
  * world-trees.ts
@@ -451,7 +452,7 @@ function desenharCopa(
   if (pixelsPerUnit > 0) {
     let layer = crownLayers.get(cfg);
     if (layer?.scale !== pixelsPerUnit) {
-      const canvas = layer?.canvas ?? document.createElement('canvas');
+      const canvas = layer?.canvas ?? createCacheCanvas(() => crownLayers.delete(cfg));
       canvas.width = Math.ceil(CROWN_WIDTH * pixelsPerUnit);
       canvas.height = Math.ceil(CROWN_HEIGHT * pixelsPerUnit);
       const raster = canvas.getContext('2d')!;
@@ -573,7 +574,7 @@ function desenharBase(ctx: CanvasRenderingContext2D, cfg: ConfigArvore, tx: numb
 function desenharBaseEmRepouso(ctx: CanvasRenderingContext2D, cfg: ConfigArvore, tx: number, scale: number): void {
   let base = bases.get(cfg);
   if (base?.scale !== scale) {
-    const canvas = base?.canvas ?? document.createElement('canvas');
+    const canvas = base?.canvas ?? createCacheCanvas(() => bases.delete(cfg));
     canvas.width = Math.ceil(82 * scale);
     canvas.height = Math.ceil(56 * scale);
     const raster = canvas.getContext('2d')!;

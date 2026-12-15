@@ -113,10 +113,19 @@ async function openFixture(page, url, fixture, screenshots = false) {
     };
     globalThis.resetBenchmarkRandom();
     const directions = ['KeyD', 'KeyS', 'KeyA', 'KeyW'];
+    let zoomIn = true;
     globalThis.setBenchmarkMotion = (app, motion, seconds) => {
       const keys = app.services.input.keys;
       const direction = motion === 'move' ? directions[Math.floor(seconds / .5) % directions.length] : null;
       for (const key of directions) keys[key] = key === direction;
+      if (motion === 'zoom') {
+        const { canvas, camera, width, height } = app.services.renderer;
+        if (camera.zoom >= 3) zoomIn = false;
+        if (camera.zoom <= .25) zoomIn = true;
+        canvas.dispatchEvent(new WheelEvent('wheel', {
+          deltaY: zoomIn ? -100 : 100, clientX: width / 2, clientY: height / 2, cancelable: true
+        }));
+      }
     };
   }, { seed: fixture.seed, fixedTimestamp: screenshots ? null : Date.parse(fixedDate) });
   await page.route(request => request.pathname.startsWith('/__/auth/') ||
@@ -274,17 +283,25 @@ async function measure(page, { uncapped, profile, motion, warmup, seconds }) {
       }
     }
 
-    // O movimento segue o relógio do jogo e independe da taxa de quadros.
+    // A caminhada segue o relógio do jogo. O zoom força uma mudança a cada quadro.
     const worldStart = app.clock.worldTime;
     const initial = { x: app.player.x, y: app.player.y, walkDistance: app.player.walkDistance };
+    const zoomRange = { min: Infinity, max: 0, steps: 0 };
     globalThis.setBenchmarkMotion(app, motion, 0);
     app.loop.start();
     let frameId;
     function updateMotion() {
+      const previous = renderer.camera.zoom;
       globalThis.setBenchmarkMotion(app, motion, app.clock.worldTime - worldStart);
+      if (recording && motion === 'zoom') {
+        const zoom = renderer.camera.zoom;
+        if (previous !== zoom) zoomRange.steps++;
+        zoomRange.min = Math.min(zoomRange.min, zoom);
+        zoomRange.max = Math.max(zoomRange.max, zoom);
+      }
       frameId = requestAnimationFrame(updateMotion);
     }
-    if (motion === 'move') frameId = requestAnimationFrame(updateMotion);
+    if (motion !== 'idle') frameId = requestAnimationFrame(updateMotion);
 
     try {
       await new Promise(resolve => setTimeout(resolve, warmup * 1000));
@@ -322,6 +339,7 @@ async function measure(page, { uncapped, profile, motion, warmup, seconds }) {
       return {
         intervals,
         contextLosses,
+        ...(motion === 'zoom' && { zoomRange }),
         timings,
         scene: {
           url: location.href,
@@ -362,7 +380,7 @@ if (args.help) {
   --dprs LISTA          1,2 ou all (padrão 1)
   --scenarios LISTA     start-day,advanced-day,advanced-night,advanced-storm ou all
   --zooms LISTA         Entre 0.25 e 3, ou all para 0.25,1,3 (padrão 1,3)
-  --motions LISTA       idle,move ou all (padrão idle)
+  --motions LISTA       idle,move,zoom ou all (zoom alterna a roda entre 0.25× e 3× a cada quadro)
   --hz N                Frequência de referência, ou meta no modo --uncapped (padrão 120 nesse modo)
   --headed              Abre uma janela visível para medir na tela real
   --channel CANAL       Navegador instalado, por exemplo chrome ou msedge
@@ -391,7 +409,7 @@ const settings = {
   scenarios: selection('scenarios', args.scenarios, Object.keys(scenarios)),
   zooms: args.zooms === 'all' ? [.25, 1, 3] :
     args.zooms.split(',').map(zoom => number('zooms', zoom, { min: .25, max: 3 })),
-  motions: selection('motions', args.motions, ['idle', 'move']),
+  motions: selection('motions', args.motions, ['idle', 'move', 'zoom']),
   referenceHz: args.hz === undefined ? null : number('hz', args.hz, { min: 1 }),
   headed: Boolean(args.headed),
   channel: args.channel ?? null,
@@ -451,6 +469,7 @@ try {
                 }
                 const { intervals, timings, ...scene } = result;
                 if (result.contextLosses) errors.push(`Contexto Canvas perdido ${result.contextLosses} vez(es).`);
+                if (result.zoomRange?.steps === 0) errors.push('A câmera não respondeu à roda durante a medição.');
                 const summary = distribute(intervals);
                 const elapsedMs = intervals.reduce((sum, interval) => sum + interval, 0);
                 const fps = intervals.length * 1000 / elapsedMs;

@@ -1,3 +1,4 @@
+import { createCacheCanvas } from './canvas-cache.ts';
 import { line, glint, oval, paint } from './illustration.ts';
 import { BlueprintConfig } from '../config/buildings.ts';
 import { drawDefenseMotion, drawDefenseStructure } from './defense-props.ts';
@@ -552,7 +553,7 @@ const siteSigns = new Map<string, { image: HTMLCanvasElement; x: number; y: numb
 function drawSiteSign(ctx: CanvasRenderingContext2D, name: string): void {
   let sign = siteSigns.get(name);
   if (!sign) {
-    const image = document.createElement('canvas');
+    const image = createCacheCanvas(() => siteSigns.delete(name));
     const paint = image.getContext('2d')!;
     paint.font = SIGN_FONT;
     const split = name.lastIndexOf(' ');

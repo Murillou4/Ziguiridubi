@@ -1,3 +1,4 @@
+import { createCacheCanvas } from './canvas-cache.ts';
 import { GameState, IslandDef, ResourceNode } from '../domain/types.ts';
 import { createRandomCloudGeometry, type Cloud, type CloudPuff } from '../gameplay/WorldSystem.ts';
 import { clamp } from '../core/MathUtils.ts';
@@ -142,7 +143,6 @@ export class WorldRenderer {
     canvas: HTMLCanvasElement; paths: readonly Path2D[]; colors: string; alpha: number;
   }>();
   private readonly cloudPaths = new WeakMap<readonly CloudPuff[], readonly Path2D[]>();
-  private lastIslandScale = 0;
   private stars?: { width: number; height: number; layers: Path2D[] };
 
   renderSky(ctx: CanvasRenderingContext2D, w: number, h: number, sky?: SkyPalette, time = 0): void {
@@ -389,7 +389,7 @@ export class WorldRenderer {
         // o balanço e a escala continuam independentes da textura.
         let layer = this.cloudLayers.get(c);
         if (layer?.paths !== paths || layer.colors !== colors || Math.abs(layer.alpha - effAlpha) > .001) {
-          const canvas = layer?.canvas ?? document.createElement('canvas');
+          const canvas = layer?.canvas ?? createCacheCanvas(() => this.cloudLayers.delete(c));
           canvas.width = Math.ceil(c.halfWidth) * 2;
           canvas.height = Math.ceil(c.halfHeight) * 2;
           const raster = canvas.getContext('2d')!;
@@ -416,8 +416,6 @@ export class WorldRenderer {
     nodes: readonly ResourceNode[] = EMPTY_RESOURCES,
     scale = 0
   ): void {
-    const rasterScale = this.lastIslandScale === scale ? scale : 0;
-    this.lastIslandScale = scale;
     islands.forEach((isl, index) => {
       const left = isl.x - isl.w / 2;
       const top = isl.y - isl.h / 2;
@@ -425,7 +423,7 @@ export class WorldRenderer {
       const unlocked = isl.unlocked(state);
       ctx.save();
       if (!unlocked) ctx.globalAlpha = 0.45;
-      drawIslandLandscape(ctx, isl, worldTime, view, focus, lighting, nodes, rasterScale, index);
+      drawIslandLandscape(ctx, isl, worldTime, view, focus, lighting, nodes, scale, index);
 
       if (lighting) drawIslandLanternGlow(ctx, isl, lighting.lanternGlow, view);
       drawIslandGroundFauna(ctx, isl, unlocked, worldTime, view);

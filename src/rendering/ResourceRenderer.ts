@@ -1,3 +1,4 @@
+import { createCacheCanvas, SPRITE_SCALE } from './canvas-cache.ts';
 import { drawEtherFiber, drawOreBed, drawOreHighlights } from './frontier-art.ts';
 import { line, oval, paint } from './illustration.ts';
 import { buildRock, drawRock } from './world-rocks.ts';
@@ -69,13 +70,10 @@ export class ResourceRenderer {
   private sheet?: HTMLCanvasElement;
   private cellCount = 0;
   private worldNodes?: readonly ResourceNode[];
-  private rasterScale = 0;
-  private previousScale = 0;
-  private layerScale = 0;
+  private viewScale = 0;
 
   beginFrame(scale: number): void {
-    this.rasterScale = scale === this.previousScale && scale <= 3 ? scale : 0;
-    this.previousScale = scale;
+    this.viewScale = scale;
   }
 
   private readonly backgroundNodes: ResourceNode[] = [];
@@ -89,8 +87,7 @@ export class ResourceRenderer {
     playerDepth: number,
     view: ViewRect
   ): void {
-    if (nodes !== this.worldNodes || (this.rasterScale && this.rasterScale !== this.layerScale)) {
-      this.layerScale = this.rasterScale;
+    if (nodes !== this.worldNodes) {
       this.worldNodes = nodes;
       this.mineralLayers = new WeakMap();
       this.sheet = undefined;
@@ -143,7 +140,7 @@ export class ResourceRenderer {
           fruitSeed: Math.imul(Math.round(n.x * 100), 73856093) ^ Math.imul(Math.round(n.y * 100), 19349663),
           near: Math.max(0, 1 - distance / (stats.reachRadius + n.radius)),
           active: hit
-        }, { rasterScale: this.rasterScale });
+        }, { rasterScale: SPRITE_SCALE });
       } else if (n.type === 'rock') {
         let rock = this.rocks.get(n);
         if (!rock) {
@@ -152,18 +149,16 @@ export class ResourceRenderer {
           this.rocks.set(n, rock);
         }
         const damageStage = Math.min(3, Math.floor((1 - n.hp / n.maxHp) * 4));
-        if (hit > 0 || !this.rasterScale) drawRock(ctx, rock, 0, ground, damageStage, hit);
+        if (hit > 0) drawRock(ctx, rock, 0, ground, damageStage, hit);
         else this.drawMineralLayer(ctx, n, ground, damageStage, rock);
       } else if (n.type === 'iron' || n.type === 'skyOre') {
-        if (!this.rasterScale) drawOreBed(ctx, n.type === 'skyOre', phase, damage);
-        else this.drawMineralLayer(ctx, n, 0, damage > .58 ? 2 : damage > .2 ? 1 : 0);
+        this.drawMineralLayer(ctx, n, 0, damage > .58 ? 2 : damage > .2 ? 1 : 0);
         drawOreHighlights(ctx, n.type === 'skyOre', time, phase, damage);
       } else if (n.type === 'ether') {
-        if (!this.rasterScale) drawCrystalBed(ctx, phase, damage);
-        else this.drawMineralLayer(ctx, n, 0, damage >= .66 ? 2 : damage >= .34 ? 1 : 0);
+        this.drawMineralLayer(ctx, n, 0, damage >= .66 ? 2 : damage >= .34 ? 1 : 0);
         drawCrystalHighlights(ctx, time, phase);
       } else {
-        drawEtherFiber(ctx, time, phase, damage, this.rasterScale);
+        drawEtherFiber(ctx, time, phase, damage, this.viewScale);
       }
 
       // Barra de vida se danificado
@@ -220,14 +215,14 @@ export class ResourceRenderer {
     ctx: CanvasRenderingContext2D, node: ResourceNode, ground: number, stage: number, rock?: ReturnType<typeof buildRock>
   ): void {
     let layer = this.mineralLayers.get(node);
-    const scale = this.rasterScale;
+    const scale = SPRITE_SCALE;
     const width = Math.ceil(MINERAL_LAYER_WIDTH * scale);
     const height = Math.ceil(MINERAL_LAYER_HEIGHT * scale);
     const phase = node.x * .19 + node.y * .37;
     if (!layer) {
       // Uma textura para até 16 nós, mantendo uma borda transparente por célula.
       if (!this.sheet || this.cellCount === SHEET_SIDE ** 2) {
-        this.sheet = document.createElement('canvas');
+        this.sheet = createCacheCanvas(() => { this.worldNodes = undefined; });
         this.sheet.width = (width + 2) * SHEET_SIDE;
         this.sheet.height = (height + 2) * SHEET_SIDE;
         this.cellCount = 0;

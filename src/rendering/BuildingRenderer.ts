@@ -1,3 +1,4 @@
+import { createCacheCanvas, SPRITE_SCALE } from './canvas-cache.ts';
 import { paintAirship } from './airship-art.ts';
 import { getWarehouseArt } from './warehouse-art.ts';
 import { getAirshipFlightPose } from './airship-flight.ts';
@@ -59,21 +60,13 @@ const PROP_HALF_WIDTH = 68;
 const PROP_TOP = -98;
 const PROP_HEIGHT = 119;
 
-interface PropLayer {
-  canvas: HTMLCanvasElement;
-  scale: number;
-}
-
 export class BuildingRenderer {
-  private readonly projects = new WeakMap<BlueprintConfig, PropLayer & { frame: number; emphasized: boolean; built: boolean }>();
-  // Four appearances at the last rasterized zoom. Do not allocate while zoom is moving.
-  private readonly propLayers = new Map<string, PropLayer>();
-  private propScale = 0;
-  private previousPropScale = 0;
+  private readonly projects = new WeakMap<BlueprintConfig, { canvas: HTMLCanvasElement; frame: number; emphasized: boolean; built: boolean }>();
+  private readonly propLayers = new Map<string, HTMLCanvasElement>();
+  private viewScale = 0;
 
   beginFrame(scale: number): void {
-    this.previousPropScale = this.propScale;
-    this.propScale = scale;
+    this.viewScale = scale;
   }
   private buildState?: GameState;
   private readonly transitions = new Map<string, BuildTransition>();
@@ -103,20 +96,20 @@ export class BuildingRenderer {
       if (bp.isBridge) this.drawBridge(target, bp, progress, options, showGuides, !!built);
       else drawConstructionSite(target, bp, progress, { time, built, baseOnly });
     };
-    const scale = this.propScale;
-    if (scale && scale === this.previousPropScale && scale <= (bp.isBridge ? 1.5 : 3) && progress === (built ? 1 : 0)) {
+    const scale = SPRITE_SCALE;
+    if ((!bp.isBridge || this.viewScale <= 1.5) && progress === (built ? 1 : 0)) {
       // O balanço do cenário muda devagar à distância. Distribua as atualizações
       // entre quadros sem atrasar progresso, guias, dirigível ou barras de produção.
       const rate = bp.isBridge ? 12 : 0;
-      const frame = Math.floor(time * rate * Math.min(1, Math.max(.5, scale)) + (bp.x * .13 + bp.y * .17) % 1);
+      const frame = Math.floor(time * rate + (bp.x * .13 + bp.y * .17) % 1);
       const emphasized = options.nearbyBlueprintId === bp.id || options.trackedBlueprintId === bp.id;
       let layer = this.projects.get(bp);
       const x = bp.isBridge ? bp.x - 32 : bp.x + bp.w / 2 - 82;
       const y = bp.isBridge ? bp.y - 54 : bp.y + bp.h / 2 - 106;
-      if (layer?.scale !== scale || layer.frame !== frame || layer.emphasized !== emphasized || layer.built !== !!built) {
-        const canvas = layer?.canvas ?? document.createElement('canvas');
+      if (!layer || layer.frame !== frame || layer.emphasized !== emphasized || layer.built !== !!built) {
+        const canvas = layer?.canvas ?? createCacheCanvas(() => this.projects.delete(bp));
         const raster = canvas.getContext('2d')!;
-        if (layer?.scale !== scale) {
+        if (!layer) {
           canvas.width = Math.ceil((bp.isBridge ? bp.w + 64 : 164) * scale);
           canvas.height = Math.ceil((bp.isBridge ? bp.h + 86 : 144) * scale);
         } else raster.clearRect(0, 0, canvas.width, canvas.height);
@@ -124,7 +117,7 @@ export class BuildingRenderer {
         raster.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
         draw(raster, !!built);
         raster.restore();
-        layer = { canvas, scale, frame, emphasized, built: !!built };
+        layer = { canvas, frame, emphasized, built: !!built };
         this.projects.set(bp, layer);
       }
       const { canvas } = layer;
@@ -178,27 +171,25 @@ export class BuildingRenderer {
     draw: (target: CanvasRenderingContext2D, x: number, y: number, state: PropState) => void
   ): void {
     const active = state.active ?? 0;
-    const scale = this.propScale;
+    const scale = SPRITE_SCALE;
     // The illustrated warehouse already uses an atlas and its load state can change.
-    if (scale <= 0 || scale !== this.previousPropScale || (active !== 0 && active !== 1) ||
+    if ((active !== 0 && active !== 1) ||
       (name === 'warehouse' && getWarehouseArt() === 'illustrated')) {
       draw(ctx, x, y, state);
       return;
     }
 
     const key = `${name}:${active}`;
-    let layer = this.propLayers.get(key);
-    if (layer?.scale !== scale) {
-      const canvas = layer?.canvas ?? document.createElement('canvas');
+    let canvas = this.propLayers.get(key);
+    if (!canvas) {
+      canvas = createCacheCanvas(() => this.propLayers.delete(key));
       canvas.width = Math.ceil(PROP_HALF_WIDTH * 2 * scale);
       canvas.height = Math.ceil(PROP_HEIGHT * scale);
       const raster = canvas.getContext('2d')!;
       raster.setTransform(scale, 0, 0, scale, PROP_HALF_WIDTH * scale, -PROP_TOP * scale);
       draw(raster, 0, 0, state);
-      layer = { canvas, scale };
-      this.propLayers.set(key, layer);
+      this.propLayers.set(key, canvas);
     }
-    const { canvas } = layer;
     ctx.drawImage(canvas, x - PROP_HALF_WIDTH, y + PROP_TOP, canvas.width / scale, canvas.height / scale);
   }
 
@@ -633,7 +624,7 @@ export class BuildingRenderer {
     ctx.rotate(.027*Math.sin(worldTime*1.6) - .082*Math.sin(offsetX/360*Math.PI));
     ctx.scale(scale, scale);
 
-    paintAirship(ctx, worldTime, this.propScale * scale);
+    paintAirship(ctx, worldTime, this.viewScale * scale);
     ctx.restore();
   }
 }

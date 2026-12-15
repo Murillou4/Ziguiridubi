@@ -55,6 +55,26 @@ npm run build
 npm run preview
 ```
 
+## Zoom contínuo e vegetação · 15/12/2026
+
+O teste anterior de caminhada mantinha o zoom fixo. Ao girar a roda, a versão `29293a2` voltava a desenhar as curvas do cenário a cada mudança de escala. As folhas também trocavam de formato quando a câmera parava.
+
+A câmera agora reutiliza as mesmas imagens do solo, das plantas, das copas, dos minérios, das construções e dos drones durante o zoom. O atlas guarda cada planta a 3 pixels por unidade de mundo e mantém a raiz fixa durante o balanço. Na visão geral, a composição das ilhas acompanha o vento a 12 Hz. De perto, as plantas se movem a cada quadro. Se o navegador perder o contexto de um canvas auxiliar, o jogo refaz a imagem descartada no próximo uso.
+
+O novo modo `--motions zoom` envia um evento de roda por quadro, inverte o sentido nos limites e registra a faixa percorrida em `zoomRange`. Cada amostra em Full HD usou dois segundos de aquecimento e seis segundos de medição no mesmo PC com a Intel UHD 730, Chrome sem janela, DPR 1 e tela de 60 Hz.
+
+| Cena | FPS em `29293a2` | FPS após o ajuste | p95 após o ajuste |
+| --- | ---: | ---: | ---: |
+| Início de dia | 11,8 | 60,0 | 16,8 ms |
+| Noite com 12 drones | 8,6 | 48,8 | 33,4 ms |
+| Tempestade com 12 drones | Sem medição | 47,0 | 33,4 ms |
+
+Os números medem intervalos de `requestAnimationFrame` durante o gesto. A apresentação a 120 Hz continua sem validação física.
+
+```bash
+node scripts/benchmark-fps.mjs --channel chrome --profiles fullhd --scenarios start-day,advanced-night,advanced-storm --motions zoom --zooms 1 --warmup 2 --seconds 6
+```
+
 Se a branch local já existir, use `git switch codex/otimizacao-fps` e atualize a partir do remoto.
 
 Com o preview rodando, execute em outro terminal. O benchmark usa um visitante isolado e grava JSON na saída padrão.

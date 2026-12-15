@@ -1,3 +1,4 @@
+import { createCacheCanvas } from './canvas-cache.ts';
 import { paint, line, oval, glint } from './illustration.ts';
 
 function paintHull(ctx: CanvasRenderingContext2D): void {
@@ -70,7 +71,7 @@ let hull: HTMLCanvasElement | undefined;
 export function paintAirship(ctx: CanvasRenderingContext2D, time: number, scale = 0): void {
   if (scale > 0 && scale <= 2 && ctx.globalAlpha === 1) {
     if (!hull) {
-      hull = document.createElement('canvas');
+      hull = createCacheCanvas(() => { hull = undefined; });
       hull.width = 256;
       hull.height = 164;
       const raster = hull.getContext('2d')!;

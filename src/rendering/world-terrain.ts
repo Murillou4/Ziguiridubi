@@ -1,3 +1,4 @@
+import { createCacheCanvas } from './canvas-cache.ts';
 import { drawBrushwork, drawPlaza, meadowPatch } from './valley-ground.ts';
 import { drawAnimal, drawAnimalShadow } from './world-fauna.ts';
 import { createBirdMotion, updateShelterBirdWings, updateWorldBird, type BirdMotion } from './world-bird-motion.ts';
@@ -1303,17 +1304,14 @@ function ellipsePath(x: number, y: number, rx: number, ry: number): Path2D {
   return path;
 }
 
-interface TerrainLayer extends ViewRect {
+interface TerrainLayer {
   canvas: HTMLCanvasElement;
-  accents?: HTMLCanvasElement;
   accentsInGround: boolean;
-  scale: number;
   alpha: number;
   ground: GroundDecor;
 }
 
 const terrainLayers = new WeakMap<IslandDef, TerrainLayer>();
-const MAX_ACCENT_CACHE_PIXELS = 1_100_000;
 const vegetationInsideSurface = new WeakMap<Path2D, boolean>();
 
 function canDrawVegetationWithoutClip(
@@ -1359,7 +1357,7 @@ function canDrawVegetationWithoutClip(
 }
 
 function drawStaticGround(
-  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, pebbles: readonly Pebble[], view?: ViewRect
+  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, pebbles: readonly Pebble[]
 ): void {
   drawIslandRelief(ctx, isl);
   const light = ctx.createLinearGradient(isl.x-isl.w*.38, isl.y-isl.h*.5, isl.x+isl.w*.4, isl.y+isl.h*.5);
@@ -1378,20 +1376,17 @@ function drawStaticGround(
   ctx.fillStyle = 'rgba(255,255,215,0.075)';
   for (let i = 0; i < d.patchesLight.length; i++) {
     const p = d.patchesLight[i];
-    if (!inView(view, p.x, p.y, p.rx)) continue;
     ctx.fill(p.path ??= meadowPatch(p.x, p.y, p.rx, p.ry));
   }
   ctx.fillStyle = 'rgba(16,56,30,0.085)';
   for (let i = 0; i < d.patchesDark.length; i++) {
     const p = d.patchesDark[i];
-    if (!inView(view, p.x, p.y, p.rx)) continue;
     ctx.fill(p.path ??= meadowPatch(p.x, p.y, p.rx, p.ry));
   }
 
   if (isl.id === 'hub') drawPlaza(ctx);
   drawBrushwork(ctx, isl);
   for (const p of pebbles) {
-    if (!inView(view, p.x, p.y, 10)) continue;
     ctx.fillStyle = 'rgba(20,40,20,0.18)';
     ctx.fill(p.shadowPath ??= ellipsePath(p.x + 0.8, p.y + 1.2, p.rx * 1.1, p.rx * 0.55));
     ctx.fillStyle = '#c1b99c';
@@ -1399,114 +1394,116 @@ function drawStaticGround(
   }
 }
 
+// O chão é estático em coordenadas de mundo. Uma única textura por ilha
+// mantém o detalhe ao aproximar e não muda de tamanho durante o zoom.
 function drawGroundLayer(
-  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, ground: GroundDecor, view: ViewRect | undefined, scale: number
-): TerrainLayer | undefined {
-  if (!scale) {
-    drawStaticGround(ctx, isl, d, ground.pebbles, view);
-    return;
-  }
+  ctx: CanvasRenderingContext2D, isl: IslandDef, d: Decor, ground: GroundDecor
+): TerrainLayer {
+  const x = isl.x - isl.w / 2;
+  const y = isl.y - isl.h / 2;
   const alpha = ctx.globalAlpha;
-  const left = isl.x - isl.w / 2;
-  const top = isl.y - isl.h / 2;
   let layer = terrainLayers.get(isl);
-  const right = left + isl.w;
-  const bottom = top + isl.h;
-  const cropped = scale * scale * isl.w * isl.h > 1_100_000;
-  const x0 = cropped && view ? Math.max(left, view.x0) : left;
-  const y0 = cropped && view ? Math.max(top, view.y0) : top;
-  const x1 = cropped && view ? Math.min(right, view.x1) : right;
-  const y1 = cropped && view ? Math.min(bottom, view.y1) : bottom;
-  if (layer?.scale !== scale || layer.alpha !== alpha || layer.ground !== ground ||
-    x0 < layer.x0 || y0 < layer.y0 || x1 > layer.x1 || y1 > layer.y1) {
-    // Em zoom alto, guarde só a parte visível e uma margem para a caminhada.
-    const margin = 160 / scale;
-    const bounds = {
-      x0: Math.max(left, Math.floor(x0 - margin)), y0: Math.max(top, Math.floor(y0 - margin)),
-      x1: Math.min(right, Math.ceil(x1 + margin)), y1: Math.min(bottom, Math.ceil(y1 + margin))
-    };
-    const width = Math.ceil((bounds.x1 - bounds.x0) * scale);
-    const height = Math.ceil((bounds.y1 - bounds.y0) * scale);
-    if (width * height > 3_300_000 || width > 4096 || height > 4096 || width <= 0 || height <= 0) {
-      drawStaticGround(ctx, isl, d, ground.pebbles, view);
-      return;
-    }
-    const canvas = layer?.canvas ?? document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const raster = canvas.getContext('2d')!;
-    raster.setTransform(scale, 0, 0, scale, -bounds.x0 * scale, -bounds.y0 * scale);
+  if (!layer || layer.alpha !== alpha || layer.ground !== ground) {
+    // A praça tem mais detalhes finos. Monte as curvas estáticas e o
+    // atlas das plantas fora da fila gráfica usada pela câmera.
+    const scale = isl.id === 'hub' ? 2 : 1.5;
+    const canvas = layer?.canvas ?? createCacheCanvas(() => terrainLayers.delete(isl));
+    canvas.width = Math.ceil(isl.w * scale);
+    canvas.height = Math.ceil(isl.h * scale);
+    const raster = canvas.getContext('2d', { willReadFrequently: true })!;
+    raster.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
     raster.globalAlpha = alpha;
     drawStaticGround(raster, isl, d, ground.pebbles);
-    let accents: HTMLCanvasElement | undefined;
-    let accentsInGround = false;
-    if (canvas.width * canvas.height <= MAX_ACCENT_CACHE_PIXELS && ground.accents.length &&
-      ground.accents.every(accent => accent.kind !== 'reeds')) {
-      // The accents must stay above any grass that is drawn separately.
-      accentsInGround = ground.tufts.every(group => group.length === 0);
-      let paint = raster;
-      if (!accentsInGround) {
-        accents = layer?.accents ?? document.createElement('canvas');
-        accents.width = canvas.width;
-        accents.height = canvas.height;
-        paint = accents.getContext('2d')!;
-        paint.setTransform(scale, 0, 0, scale, -bounds.x0 * scale, -bounds.y0 * scale);
-        paint.globalAlpha = alpha;
-      }
-      paint.lineCap = 'round';
-      for (const accent of ground.accents) drawAccent(paint, accent, 0);
+    // Arbustos ficam acima da grama e os juncos continuam animados.
+    const accentsInGround = ground.tufts.every(group => !group.length) &&
+      ground.accents.every(accent => accent.kind !== 'reeds');
+    if (accentsInGround) {
+      raster.lineCap = 'round';
+      for (const accent of ground.accents) drawAccent(raster, accent, 0);
     }
-    layer = { ...bounds, canvas, accents, accentsInGround, scale, alpha, ground };
+    layer = { canvas, accentsInGround, alpha, ground };
     terrainLayers.set(isl, layer);
   }
-  const { canvas } = layer;
   ctx.globalAlpha = 1;
-  ctx.drawImage(canvas, layer.x0, layer.y0, canvas.width / scale, canvas.height / scale);
+  ctx.drawImage(layer.canvas, x, y, isl.w, isl.h);
   ctx.globalAlpha = alpha;
   return layer;
 }
 
-// Na visão geral, cada planta cabe numa célula. O vento inclina a copa a
+// Cada planta mantém a mesma silhueta em qualquer zoom. O vento inclina a copa a
 // partir da raiz, sem reconstruir milhares de curvas pequenas a cada quadro.
-const CELL_W = 48;
-const CELL_H = 44;
-const COLUMNS = 32;
+const PLANT_SCALE = 3;
+const ROW_WIDTH = 512;
 type Plant = Tuft | Flower | Mushroom;
+interface PlantCell {
+  x: number; y: number; w: number; h: number; rootX: number; rootY: number;
+}
 interface MeadowAtlas {
   canvas: HTMLCanvasElement;
-  cells: Map<Plant, number>;
+  cells: Map<Plant, PlantCell>;
 }
 const meadows = new WeakMap<Decor, MeadowAtlas>();
+
+function paintTuft(ctx: CanvasRenderingContext2D, g: Tuft): void {
+  ctx.beginPath();
+  for (const blade of g.blades) {
+    ctx.moveTo(blade.startX, g.y);
+    ctx.quadraticCurveTo(blade.controlX, blade.controlY, blade.endX, blade.endY);
+    ctx.quadraticCurveTo(blade.controlX + 1.8, blade.controlY, blade.startX + 2.3, g.y);
+  }
+  ctx.fill();
+}
 
 function meadowAtlas(decor: Decor): MeadowAtlas | undefined {
   const cached = meadows.get(decor);
   if (cached) return cached;
-  const count = decor.tufts.reduce((n, group) => n + group.length, decor.flowers.length + decor.mushrooms.length);
-  if (!count) return;
-  const canvas = document.createElement('canvas');
-  canvas.width = COLUMNS * CELL_W;
-  canvas.height = Math.ceil(count / COLUMNS) * CELL_H;
-  const ctx = canvas.getContext('2d');
+  const cells = new Map<Plant, PlantCell>();
+  let x = 0, y = 0, rowHeight = 0;
+  // Ajuste cada célula ao desenho em repouso, com espaço transparente
+  // para filtrar as bordas. A inclinação só é aplicada ao exibir a planta.
+  const pack = (plant: Plant, rootX: number, rootY: number, w: number, h: number) => {
+    if (x + w > ROW_WIDTH) {
+      x = 0;
+      y += rowHeight;
+      rowHeight = 0;
+    }
+    cells.set(plant, { x, y, w, h, rootX, rootY });
+    x += w;
+    rowHeight = Math.max(rowHeight, h);
+  };
+  for (const group of decor.tufts) {
+    for (const g of group) {
+      let left = g.x, right = g.x, top = g.y;
+      for (const b of g.blades) {
+        left = Math.min(left, b.startX, b.controlX, b.endX);
+        right = Math.max(right, b.startX + 2.3, b.controlX + 1.8, b.endX);
+        top = Math.min(top, b.endY, b.controlY);
+      }
+      const rootX = Math.ceil(g.x - left) + 1;
+      const rootY = Math.ceil(g.y - top) + 1;
+      pack(g, rootX, rootY, rootX + Math.ceil(right - g.x) + 1, rootY + 1);
+    }
+  }
+  for (const m of decor.mushrooms) pack(m, 14, 24, 28, 30);
+  for (const f of decor.flowers) pack(f, 9, Math.ceil(f.h) + 10, 18, Math.ceil(f.h) + 14);
+  if (!cells.size) return;
+  const canvas = createCacheCanvas(() => meadows.delete(decor));
+  canvas.width = ROW_WIDTH * PLANT_SCALE;
+  canvas.height = (y + rowHeight) * PLANT_SCALE;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return;
-  const cells = new Map<Plant, number>();
   const place = (plant: Plant) => {
-    const index = cells.size;
-    cells.set(plant, index);
-    ctx.setTransform(1, 0, 0, 1, index % COLUMNS * CELL_W + CELL_W / 2 - plant.x,
-      Math.floor(index / COLUMNS) * CELL_H + CELL_H - 5 - plant.y);
+    const cell = cells.get(plant)!;
+    const dx = cell.x + cell.rootX - plant.x;
+    const dy = cell.y + cell.rootY - plant.y;
+    ctx.setTransform(PLANT_SCALE, 0, 0, PLANT_SCALE, dx * PLANT_SCALE, dy * PLANT_SCALE);
   };
   ctx.lineCap = 'round';
   for (const [k, group] of decor.tufts.entries()) {
-    ctx.strokeStyle = decor.pal.blades[k];
-    ctx.lineWidth = k === 1 ? 1.8 : 1.5;
+    ctx.fillStyle = decor.pal.blades[k];
     for (const g of group) {
       place(g);
-      ctx.beginPath();
-      for (const blade of g.blades) {
-        ctx.moveTo(blade.startX, g.y);
-        ctx.quadraticCurveTo(blade.controlX, blade.controlY, blade.endX, blade.endY);
-      }
-      ctx.stroke();
+      paintTuft(ctx, g);
     }
   }
   for (const m of decor.mushrooms) {
@@ -1525,17 +1522,18 @@ function meadowAtlas(decor: Decor): MeadowAtlas | undefined {
 function drawPlant(
   ctx: CanvasRenderingContext2D, atlas: MeadowAtlas, plant: Plant, tilt: number, width = 1, height = 1
 ): void {
-  const index = atlas.cells.get(plant)!;
+  const { x, y, w, h, rootX, rootY } = atlas.cells.get(plant)!;
   ctx.save();
   ctx.transform(width, 0, -tilt, height, plant.x, plant.y);
-  ctx.drawImage(atlas.canvas, index % COLUMNS * CELL_W, Math.floor(index / COLUMNS) * CELL_H,
-    CELL_W, CELL_H, -CELL_W / 2, 5 - CELL_H, CELL_W, CELL_H);
+  ctx.drawImage(atlas.canvas, x * PLANT_SCALE, y * PLANT_SCALE, w * PLANT_SCALE, h * PLANT_SCALE,
+    -rootX, -rootY, w, h);
   ctx.restore();
 }
 
-interface Landscape extends ViewRect {
+interface Landscape {
   canvas: HTMLCanvasElement;
-  scale: number;
+  x: number;
+  y: number;
   alpha: number;
   frame: number;
   ground: GroundDecor;
@@ -1546,7 +1544,7 @@ const landscapes = new WeakMap<IslandDef, Landscape>();
 
 function paintLandscape(
   ctx: CanvasRenderingContext2D, isl: IslandDef, time: number, view: ViewRect | undefined,
-  focus: FocusPoint | undefined, lighting: IslandLighting | undefined, ground: GroundDecor, scale: number
+  focus: FocusPoint | undefined, lighting: IslandLighting | undefined, ground: GroundDecor
 ): void {
   drawIslandCliff(ctx, isl);
   drawIslandHangings(ctx, isl, time, view);
@@ -1554,66 +1552,51 @@ function paintLandscape(
   ctx.fill(getIslandSurfacePath(isl, true));
   ctx.fillStyle = isl.topColor;
   ctx.fill(getIslandSurfacePath(isl));
-  drawIslandGround(ctx, isl, time, view, focus, lighting, ground, scale);
+  drawIslandGround(ctx, isl, time, view, focus, lighting, ground);
 }
 
 export function drawIslandLandscape(
   ctx: CanvasRenderingContext2D, isl: IslandDef, time: number, view: ViewRect | undefined,
   focus: FocusPoint | undefined, lighting: IslandLighting | undefined, nodes: readonly ResourceNode[],
-  scale: number, index: number
+  viewScale: number, index: number
 ): void {
   const ground = getClearGround(isl, getDecor(isl), nodes);
   if (view && ctx.globalAlpha === 1 && insideIsland(view, isl)) {
     ctx.fillStyle = isl.topColor;
     ctx.fillRect(view.x0 - 1, view.y0 - 1, view.x1 - view.x0 + 2, view.y1 - view.y0 + 2);
-    return drawIslandGround(ctx, isl, time, view, focus, lighting, ground, scale, true);
+    return drawIslandGround(ctx, isl, time, view, focus, lighting, ground, true);
   }
-  if (!scale || !view || scale > 1.2) return paintLandscape(ctx, isl, time, view, focus, lighting, ground, scale);
+  if (!viewScale || !view || viewScale > 1.2) return paintLandscape(ctx, isl, time, view, focus, lighting, ground);
 
-  // Inclui as raízes, a falésia e a margem de antialiasing. O recorte acompanha
-  // a câmera em coordenadas de mundo, mesmo entre duas atualizações do vento.
-  const left = isl.x - isl.w / 2 - 4;
-  const top = isl.y - isl.h / 2 - 4;
-  const right = left + isl.w + 8;
-  const bottom = top + isl.h + 90;
-  const x0 = Math.max(view.x0, left);
-  const y0 = Math.max(view.y0, top);
-  const x1 = Math.min(view.x1, right);
-  const y1 = Math.min(view.y1, bottom);
+  // Guarde a ilha inteira em 1× para a visão geral. Inclua as raízes e
+  // a falésia para o movimento da câmera nunca cortar vegetação ou rochas.
   const alpha = ctx.globalAlpha;
   const daylight = lighting?.daylight ?? 1;
-  const rate = scale < .6 ? 8 : 12;
-  const frame = Math.floor(time * rate + index * .618);
+  const frame = Math.floor(time * 12 + index * .618);
   let layer = landscapes.get(isl);
-  if (layer?.scale !== scale || layer.alpha !== alpha || layer.frame !== frame || layer.ground !== ground ||
-    Math.abs(layer.daylight - daylight) > .005 || x0 < layer.x0 || y0 < layer.y0 || x1 > layer.x1 || y1 > layer.y1) {
-    // Deixe folga para o deslocamento sem realocar o canvas a cada pixel.
-    const margin = 64 / scale;
+  if (!layer || layer.alpha !== alpha || layer.frame !== frame || layer.ground !== ground ||
+    Math.abs(layer.daylight - daylight) > .005) {
     const bounds = {
-      x0: Math.max(left, Math.floor(x0 - margin)), y0: Math.max(top, Math.floor(y0 - margin)),
-      x1: Math.min(right, Math.ceil(x1 + margin)), y1: Math.min(bottom, Math.ceil(y1 + margin))
+      x0: isl.x - isl.w / 2 - 4, y0: isl.y - isl.h / 2 - 4,
+      x1: isl.x + isl.w / 2 + 4, y1: isl.y + isl.h / 2 + 86
     };
-    const width = Math.ceil((bounds.x1 - bounds.x0) * scale / 64) * 64;
-    const height = Math.ceil((bounds.y1 - bounds.y0) * scale / 64) * 64;
-    if (width * height > 2_500_000 || width > 4096 || height > 4096) {
-      return paintLandscape(ctx, isl, time, view, focus, lighting, ground, scale);
-    }
-    const canvas = layer?.canvas ?? document.createElement('canvas');
+    const width = isl.w + 8;
+    const height = isl.h + 90;
+    const canvas = layer?.canvas ?? createCacheCanvas(() => landscapes.delete(isl));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     const raster = canvas.getContext('2d')!;
     raster.save();
     raster.clearRect(0, 0, width, height);
-    raster.setTransform(scale, 0, 0, scale, -bounds.x0 * scale, -bounds.y0 * scale);
+    raster.translate(-bounds.x0, -bounds.y0);
     raster.globalAlpha = alpha;
-    paintLandscape(raster, isl, time, bounds, focus, lighting, ground, scale);
+    paintLandscape(raster, isl, time, bounds, focus, lighting, ground);
     raster.restore();
-    layer = { ...bounds, canvas, scale, alpha, frame, ground, daylight };
+    layer = { x: bounds.x0, y: bounds.y0, canvas, alpha, frame, ground, daylight };
     landscapes.set(isl, layer);
   }
-  const { canvas } = layer;
   ctx.globalAlpha = 1;
-  ctx.drawImage(canvas, layer.x0, layer.y0, canvas.width / scale, canvas.height / scale);
+  ctx.drawImage(layer.canvas, layer.x, layer.y);
   ctx.globalAlpha = alpha;
 }
 
@@ -1625,7 +1608,6 @@ function drawIslandGround(
   focus: FocusPoint | undefined,
   lighting: IslandLighting | undefined,
   ground: GroundDecor,
-  rasterScale: number,
   interior = false
 ): void {
   if (!islandVisible(isl, view, 40)) return;
@@ -1634,11 +1616,11 @@ function drawIslandGround(
   const baseAlpha = ctx.globalAlpha;
   const daylight = lighting?.daylight ?? 1;
   const surface = getIslandSurfacePath(isl);
-  const vegetationNeedsClip = !interior && (rasterScale < .25 || !canDrawVegetationWithoutClip(ctx, surface, d));
+  const vegetationNeedsClip = !interior && !canDrawVegetationWithoutClip(ctx, surface, d);
 
   ctx.save();
   if (!interior) ctx.clip(surface);
-  const layer = drawGroundLayer(ctx, isl, d, ground, view, rasterScale);
+  const layer = drawGroundLayer(ctx, isl, d, ground);
   if (!interior && !vegetationNeedsClip) {
     ctx.restore();
     ctx.save();
@@ -1646,9 +1628,7 @@ function drawIslandGround(
 
   ctx.lineCap = 'round';
   // The per-tuft phases never change; expand sin(time + phase) once for each wave.
-  // Below two pixels a curved stroke keeps its silhouette and skips triangulating a meadow.
-  const tapered = rasterScale > 1.2;
-  const atlas = rasterScale > 0 && !tapered ? meadowAtlas(d) : undefined;
+  const atlas = meadowAtlas(d);
   const windSin = Math.sin(t * 1.1) * 1.8;
   const windCos = Math.cos(t * 1.1) * 1.8;
   const rippleSin = Math.sin(t * 2.3) * .6;
@@ -1656,7 +1636,7 @@ function drawIslandGround(
   for (let k = 0; k < 3; k++) {
     const arr = ground.tufts[k];
     if (arr.length === 0) continue;
-    ctx.beginPath();
+    if (!atlas) ctx.fillStyle = pal.blades[k];
     for (let i = 0; i < arr.length; i++) {
       const g = arr[i];
       if (!inView(view, g.x, g.y, 33)) continue;
@@ -1664,34 +1644,17 @@ function drawIslandGround(
         rippleSin * g.rippleCos + rippleCos * g.rippleSin;
       const gust = Math.max(0, Math.sin(g.x * .012 + g.y * .006 - t * 1.7));
       const sway = (wave + gust * gust * 2.2 + bendFrom(g.x, g.y, focus)) * g.h / 10;
-      if (atlas) {
-        drawPlant(ctx, atlas, g, sway / g.h);
-        continue;
+      if (atlas) drawPlant(ctx, atlas, g, sway / g.h);
+      else {
+        ctx.save();
+        ctx.transform(1, 0, -sway / g.h, 1, g.y * sway / g.h, 0);
+        paintTuft(ctx, g);
+        ctx.restore();
       }
-      for (const blade of g.blades) {
-        ctx.moveTo(blade.startX, g.y);
-        const cx = blade.controlX + sway * blade.controlSway;
-        ctx.quadraticCurveTo(cx, blade.controlY, blade.endX + sway, blade.endY);
-        if (tapered) ctx.quadraticCurveTo(cx + 1.8, blade.controlY, blade.startX + 2.3, g.y);
-      }
-    }
-    if (atlas) continue;
-    if (tapered) {
-      ctx.fillStyle = pal.blades[k];
-      ctx.fill();
-    } else {
-      ctx.strokeStyle = pal.blades[k];
-      ctx.lineWidth = k === 1 ? 1.8 : 1.5;
-      ctx.stroke();
     }
   }
 
-  if (layer?.accents) {
-    const { accents, scale } = layer;
-    ctx.globalAlpha = 1;
-    ctx.drawImage(accents, layer.x0, layer.y0, accents.width / scale, accents.height / scale);
-    ctx.globalAlpha = baseAlpha;
-  } else if (!layer?.accentsInGround) {
+  if (!layer.accentsInGround) {
     for (const a of ground.accents) {
       if (!inView(view, a.x, a.y, 46)) continue;
       drawAccent(ctx, a, t);
